@@ -532,14 +532,14 @@ export function createWaterSystem(assets) {
   group.name = 'WaterSystem';
 
   const rtParams = {
-    type: THREE.HalfFloatType,
+    type: THREE.UnsignedByteType,
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
     depthBuffer: true,
     generateMipmaps: false,
   };
-  const refractionRT = new THREE.WebGLRenderTarget(1280, 800, rtParams);
-  const reflectionRT = new THREE.WebGLRenderTarget(512, 512, rtParams);
+  const refractionRT = new THREE.WebGLRenderTarget(640, 400, rtParams);
+  const reflectionRT = new THREE.WebGLRenderTarget(256, 256, rtParams);
 
   const ripples = Array.from({ length: MAX_RIPPLES }, () => new THREE.Vector4(0, 0, -100, 0));
   let rippleIndex = 0;
@@ -579,8 +579,8 @@ export function createWaterSystem(assets) {
   }
 
   function buildClippedWaterPlane(minX, maxX, minZ, maxZ, levelY, mat, name) {
-    const segX = 88;
-    const segZ = 60;
+    const segX = 44;
+    const segZ = 32;
     const geo = new THREE.PlaneGeometry(maxX - minX, maxZ - minZ, segX, segZ);
     geo.rotateX(-Math.PI / 2);
     geo.translate((minX + maxX) / 2, levelY, (minZ + maxZ) / 2);
@@ -616,7 +616,7 @@ export function createWaterSystem(assets) {
   // 2. Front-Glass Aquarium Refracting Water Cross-Section Slice
   let cutMesh;
   {
-    const segX = 110;
+    const segX = 64;
     const minX = -0.8;
     const maxX = 2.95;
     const zFront = TANK_HALF_D - 0.012;
@@ -783,26 +783,48 @@ export function createWaterSystem(assets) {
   const sideDropSprayMesh = buildCurveRibbon(sideDropCurve, 0.06, 0.11, dropSprayMat, 0.016, 4, false);
   waterfallGroup.add(sideDropLiquidMesh, sideDropSprayMesh);
 
-  // Crest boulders framing top waterfall cleft so water visibly pours from rocky notch
-  for (const [cx, cz, th, ry, lift] of [
+  // Crest boulders framing top waterfall cleft + shoreline boulders (single instanced draw call)
+  const dryRockSpecs = [
     [-0.31, -1.08, 0.28, 0.5, 0.06],
     [0.05, -1.05, 0.24, 1.9, 0.05],
     [-0.17, -1.16, 0.22, 1.2, 0.12],
-  ]) {
-    const cy = Math.max(getTerrainHeight(cx, cz), 2.18);
-    const crestRock = assets.cloneNormalizedModel('boulder', th, true);
-    if (crestRock) {
-      crestRock.traverse((child) => {
-        if (child.isMesh && child.material) {
-          child.material.color.set('#7c8182');
-          child.material.roughness = 0.88;
-        }
-      });
-      crestRock.position.set(cx, cy - th * 0.28 + lift, cz);
-      crestRock.rotation.y = ry;
-      group.add(crestRock);
-    }
+    [-2.85, 0.85, 0.34, 0.3, 0],
+    [-2.58, 1.85, 0.26, 1.2, 0],
+    [-1.42, 1.98, 0.22, 2.1, 0],
+    [-0.62, -0.75, 0.32, 0.7, 0],
+    [0.26, -0.68, 0.30, 1.8, 0],
+    [-0.44, 0.18, 0.22, 2.6, 0],
+    [0.42, 0.12, 0.24, 0.4, 0],
+    [0.82, 0.76, 0.25, 1.5, 0],
+    [2.32, 1.38, 0.28, 2.2, 0],
+    [2.85, 1.82, 0.24, 0.9, 0],
+    [1.82, -0.18, 0.26, 1.9, 0],
+    [-1.08, -0.15, 0.24, 3.0, 0],
+  ];
+  const dryRockMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    normalMap: assets.pbr.cliffSide.normalMap,
+    normalScale: new THREE.Vector2(1.35, 1.35),
+    roughnessMap: assets.pbr.cliffSide.roughnessMap,
+    color: '#606462',
+    roughness: 0.87,
+    metalness: 0.03,
+  });
+  const dryRockInstanced = new THREE.InstancedMesh(assets.rockGeometry, dryRockMat, dryRockSpecs.length);
+  dryRockInstanced.castShadow = false;
+  dryRockInstanced.receiveShadow = true;
+  const rDummy = new THREE.Object3D();
+  for (let i = 0; i < dryRockSpecs.length; i++) {
+    const [bx, bz, th, ry, lift] = dryRockSpecs[i];
+    const baseY = i < 3 ? Math.max(getTerrainHeight(bx, bz), 2.18) - th * 0.34 + lift : getTerrainHeight(bx, bz) - th * 0.36;
+    rDummy.position.set(bx, baseY, bz);
+    rDummy.rotation.set(0, ry, 0);
+    rDummy.scale.setScalar(th);
+    rDummy.updateMatrix();
+    dryRockInstanced.setMatrixAt(i, rDummy.matrix);
   }
+  dryRockInstanced.instanceMatrix.needsUpdate = true;
+  group.add(dryRockInstanced);
 
   const rapidsCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-0.18, 1.50, -0.78),
@@ -815,22 +837,30 @@ export function createWaterSystem(assets) {
   const rapidsSprayMesh = buildCurveRibbon(rapidsCurve, 0.30, 0.52, rapidsSprayMat, 0.015, 4, true);
   waterfallGroup.add(rapidsLiquidMesh, rapidsSprayMesh);
 
-  // 4 wet river-granite mid-rapids rocks splitting flow (shader handles bow wave + V-wake foam!)
-  for (const [rx, rz, targetH, rotY] of rapidsRockCoords) {
+  // 4 wet river-granite mid-rapids rocks splitting flow (instanced, shader handles bow wave + V-wake foam)
+  const wetRockMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    normalMap: assets.pbr.cliffSide.normalMap,
+    normalScale: new THREE.Vector2(1.4, 1.4),
+    roughnessMap: assets.pbr.cliffSide.roughnessMap,
+    color: '#464e50',
+    roughness: 0.26,
+    metalness: 0.06,
+  });
+  const wetRockInstanced = new THREE.InstancedMesh(assets.rockGeometry, wetRockMat, rapidsRockCoords.length);
+  wetRockInstanced.castShadow = false;
+  wetRockInstanced.receiveShadow = true;
+  for (let i = 0; i < rapidsRockCoords.length; i++) {
+    const [rx, rz, targetH, rotY] = rapidsRockCoords[i];
     const ry = getTerrainHeight(rx, rz);
-    const rock = assets.cloneNormalizedModel('boulder', targetH, true);
-    if (rock) {
-      rock.traverse((child) => {
-        if (child.isMesh && child.material) {
-          child.material.color.set('#848b8d');
-          child.material.roughness = 0.28;
-        }
-      });
-      rock.position.set(rx, ry - targetH * 0.26, rz);
-      rock.rotation.y = rotY;
-      group.add(rock);
-    }
+    rDummy.position.set(rx, ry - targetH * 0.26, rz);
+    rDummy.rotation.set(0, rotY, 0);
+    rDummy.scale.setScalar(targetH);
+    rDummy.updateMatrix();
+    wetRockInstanced.setMatrixAt(i, rDummy.matrix);
   }
+  wetRockInstanced.instanceMatrix.needsUpdate = true;
+  group.add(wetRockInstanced);
 
   // Winter waterfall icicles
   const icicleGroup = new THREE.Group();
@@ -862,37 +892,6 @@ export function createWaterSystem(assets) {
   let icicleRegrow = 1.0;
   waterfallGroup.add(icicleGroup);
   group.add(waterfallGroup);
-
-  // 5. Photoscanned Boulders along Meadow, Waterfall Gorge & Lakeshore (remain visible in refraction & reflection)
-  const boulderSpecs = [
-    [-2.85, 0.85, 0.34, 0.3],
-    [-2.58, 1.85, 0.26, 1.2],
-    [-1.42, 1.98, 0.22, 2.1],
-    [-0.62, -0.75, 0.32, 0.7],
-    [0.26, -0.68, 0.30, 1.8],
-    [-0.44, 0.18, 0.22, 2.6],
-    [0.42, 0.12, 0.24, 0.4],
-    [0.82, 0.76, 0.25, 1.5],
-    [2.32, 1.38, 0.28, 2.2],
-    [2.85, 1.82, 0.24, 0.9],
-    [1.82, -0.18, 0.26, 1.9],
-    [-1.08, -0.15, 0.24, 3.0],
-  ];
-  for (const [bx, bz, targetH, rotY] of boulderSpecs) {
-    const by = getTerrainHeight(bx, bz);
-    const boulder = assets.cloneNormalizedModel('boulder', targetH, true);
-    if (boulder) {
-      boulder.traverse((child) => {
-        if (child.isMesh && child.material) {
-          child.material.color.set('#7a7f7e');
-          child.material.roughness = 0.86;
-        }
-      });
-      boulder.position.set(bx, by - targetH * 0.26, bz);
-      boulder.rotation.y = rotY;
-      group.add(boulder);
-    }
-  }
 
   // 6. Fine Waterfall & Plunge-Pool Splash Mist Sprites
   const splashCount = 48;
@@ -978,11 +977,15 @@ export function createWaterSystem(assets) {
   const qVec = new THREE.Vector4();
   const drawBufSize = new THREE.Vector2();
   const clipBias = 0.005;
-  let rtScale = 1.0;
+  let rtScale = 0.5;
+  let skipCloudsInReflection = true;
+  let reflFrameCounter = 0;
 
   function setQuality(mode) {
-    rtScale = mode === 'high' ? 1.0 : 0.7;
-    const reflDim = mode === 'high' ? 512 : 256;
+    const isHigh = mode === 'high';
+    rtScale = isHigh ? 0.65 : 0.5;
+    skipCloudsInReflection = !isHigh;
+    const reflDim = isHigh ? 384 : 256;
     if (reflectionRT.width !== reflDim) {
       reflectionRT.setSize(reflDim, reflDim);
     }
@@ -1002,7 +1005,7 @@ export function createWaterSystem(assets) {
     sharedUniforms.uResolution.value.set(rw, rh);
   }
 
-  function renderWaterPasses(renderer, scene, camera, glassGroup = null, cloudsGroup = null) {
+  function renderWaterPasses(renderer, scene, camera, glassGroup = null, cloudsGroup = null, extraHideList = []) {
     renderer.getDrawingBufferSize(drawBufSize);
     if (drawBufSize.x > 1 && drawBufSize.y > 1) {
       const targetW = Math.max(2, Math.floor(drawBufSize.x * rtScale));
@@ -1018,6 +1021,7 @@ export function createWaterSystem(assets) {
     const currentXrEnabled = renderer.xr.enabled;
 
     const prevSurfaceVis = waterSurfaces.map((obj) => obj.visible);
+    const prevExtraVis = extraHideList.map((obj) => (obj ? obj.visible : false));
     const prevGlassVis = glassGroup ? glassGroup.visible : false;
     const prevCloudsVis = cloudsGroup ? cloudsGroup.visible : false;
 
@@ -1025,9 +1029,12 @@ export function createWaterSystem(assets) {
       renderer.xr.enabled = false;
       renderer.shadowMap.autoUpdate = false;
 
-      // Hide water surfaces (and high-altitude volumetric clouds) during Refraction pass
+      // Hide water surfaces, high-altitude clouds, and heavy offscreen micro-detail during Refraction pass
       for (let i = 0; i < waterSurfaces.length; i++) {
         waterSurfaces[i].visible = false;
+      }
+      for (let i = 0; i < extraHideList.length; i++) {
+        if (extraHideList[i]) extraHideList[i].visible = false;
       }
       if (cloudsGroup) cloudsGroup.visible = false;
 
@@ -1035,72 +1042,80 @@ export function createWaterSystem(assets) {
       renderer.clear();
       renderer.render(scene, camera);
 
-      // Restore volumetric clouds before Planar Mirror Reflection pass so clouds still reflect in the lake!
-      if (cloudsGroup) cloudsGroup.visible = prevCloudsVis;
+      // Throttle Planar Mirror Reflection pass to even frames to cut GPU offscreen load in half
+      const shouldRenderReflection = (reflFrameCounter++ % 2) === 0;
+      if (shouldRenderReflection) {
+        if (cloudsGroup) {
+          cloudsGroup.visible = skipCloudsInReflection ? false : prevCloudsVis;
+        }
 
-      // Planar Mirror Reflection pass across y = WATER_LEVEL
-      camera.updateMatrixWorld();
-      mirrorWorldPosition.set(0, WATER_LEVEL, 0);
-      cameraWorldPosition.setFromMatrixPosition(camera.matrixWorld);
-      viewVec.subVectors(mirrorWorldPosition, cameraWorldPosition);
+        // Planar Mirror Reflection pass across y = WATER_LEVEL
+        camera.updateMatrixWorld();
+        mirrorWorldPosition.set(0, WATER_LEVEL, 0);
+        cameraWorldPosition.setFromMatrixPosition(camera.matrixWorld);
+        viewVec.subVectors(mirrorWorldPosition, cameraWorldPosition);
 
-      if (viewVec.dot(mirrorNormal) <= -0.01) {
-        sharedUniforms.uMirrorValid.value = 1.0;
+        if (viewVec.dot(mirrorNormal) <= -0.01) {
+          sharedUniforms.uMirrorValid.value = 1.0;
 
-        viewVec.reflect(mirrorNormal).negate();
-        viewVec.add(mirrorWorldPosition);
+          viewVec.reflect(mirrorNormal).negate();
+          viewVec.add(mirrorWorldPosition);
 
-        rotationMatrix.extractRotation(camera.matrixWorld);
-        lookAtPosition.set(0, 0, -1).applyMatrix4(rotationMatrix).add(cameraWorldPosition);
+          rotationMatrix.extractRotation(camera.matrixWorld);
+          lookAtPosition.set(0, 0, -1).applyMatrix4(rotationMatrix).add(cameraWorldPosition);
 
-        targetVec.subVectors(mirrorWorldPosition, lookAtPosition);
-        targetVec.reflect(mirrorNormal).negate();
-        targetVec.add(mirrorWorldPosition);
+          targetVec.subVectors(mirrorWorldPosition, lookAtPosition);
+          targetVec.reflect(mirrorNormal).negate();
+          targetVec.add(mirrorWorldPosition);
 
-        mirrorCamera.position.copy(viewVec);
-        mirrorCamera.up.set(0, 1, 0).applyMatrix4(rotationMatrix).reflect(mirrorNormal);
-        mirrorCamera.lookAt(targetVec);
+          mirrorCamera.position.copy(viewVec);
+          mirrorCamera.up.set(0, 1, 0).applyMatrix4(rotationMatrix).reflect(mirrorNormal);
+          mirrorCamera.lookAt(targetVec);
 
-        mirrorCamera.far = camera.far;
-        mirrorCamera.updateMatrixWorld();
-        mirrorCamera.projectionMatrix.copy(camera.projectionMatrix);
+          mirrorCamera.far = camera.far;
+          mirrorCamera.updateMatrixWorld();
+          mirrorCamera.projectionMatrix.copy(camera.projectionMatrix);
 
-        textureMatrix.set(
-          0.5, 0.0, 0.0, 0.5,
-          0.0, 0.5, 0.0, 0.5,
-          0.0, 0.0, 0.5, 0.5,
-          0.0, 0.0, 0.0, 1.0
-        );
-        textureMatrix.multiply(mirrorCamera.projectionMatrix);
-        textureMatrix.multiply(mirrorCamera.matrixWorldInverse);
-        sharedUniforms.uTextureMatrix.value.copy(textureMatrix);
+          textureMatrix.set(
+            0.5, 0.0, 0.0, 0.5,
+            0.0, 0.5, 0.0, 0.5,
+            0.0, 0.0, 0.5, 0.5,
+            0.0, 0.0, 0.0, 1.0
+          );
+          textureMatrix.multiply(mirrorCamera.projectionMatrix);
+          textureMatrix.multiply(mirrorCamera.matrixWorldInverse);
+          sharedUniforms.uTextureMatrix.value.copy(textureMatrix);
 
-        mirrorPlane.setFromNormalAndCoplanarPoint(mirrorNormal, mirrorWorldPosition);
-        mirrorPlane.applyMatrix4(mirrorCamera.matrixWorldInverse);
+          mirrorPlane.setFromNormalAndCoplanarPoint(mirrorNormal, mirrorWorldPosition);
+          mirrorPlane.applyMatrix4(mirrorCamera.matrixWorldInverse);
 
-        clipPlane.set(mirrorPlane.normal.x, mirrorPlane.normal.y, mirrorPlane.normal.z, mirrorPlane.constant);
-        const projMat = mirrorCamera.projectionMatrix;
-        qVec.x = (Math.sign(clipPlane.x) + projMat.elements[8]) / projMat.elements[0];
-        qVec.y = (Math.sign(clipPlane.y) + projMat.elements[9]) / projMat.elements[5];
-        qVec.z = -1.0;
-        qVec.w = (1.0 + projMat.elements[10]) / projMat.elements[14];
-        clipPlane.multiplyScalar(2.0 / clipPlane.dot(qVec));
-        projMat.elements[2] = clipPlane.x;
-        projMat.elements[6] = clipPlane.y;
-        projMat.elements[10] = clipPlane.z + 1.0 - clipBias;
-        projMat.elements[14] = clipPlane.w;
+          clipPlane.set(mirrorPlane.normal.x, mirrorPlane.normal.y, mirrorPlane.normal.z, mirrorPlane.constant);
+          const projMat = mirrorCamera.projectionMatrix;
+          qVec.x = (Math.sign(clipPlane.x) + projMat.elements[8]) / projMat.elements[0];
+          qVec.y = (Math.sign(clipPlane.y) + projMat.elements[9]) / projMat.elements[5];
+          qVec.z = -1.0;
+          qVec.w = (1.0 + projMat.elements[10]) / projMat.elements[14];
+          clipPlane.multiplyScalar(2.0 / clipPlane.dot(qVec));
+          projMat.elements[2] = clipPlane.x;
+          projMat.elements[6] = clipPlane.y;
+          projMat.elements[10] = clipPlane.z + 1.0 - clipBias;
+          projMat.elements[14] = clipPlane.w;
 
-        if (glassGroup) glassGroup.visible = false;
+          if (glassGroup) glassGroup.visible = false;
 
-        renderer.setRenderTarget(reflectionRT);
-        renderer.clear();
-        renderer.render(scene, mirrorCamera);
-      } else {
-        sharedUniforms.uMirrorValid.value = 0.0;
+          renderer.setRenderTarget(reflectionRT);
+          renderer.clear();
+          renderer.render(scene, mirrorCamera);
+        } else {
+          sharedUniforms.uMirrorValid.value = 0.0;
+        }
       }
     } finally {
       for (let i = 0; i < waterSurfaces.length; i++) {
         waterSurfaces[i].visible = prevSurfaceVis[i];
+      }
+      for (let i = 0; i < extraHideList.length; i++) {
+        if (extraHideList[i]) extraHideList[i].visible = prevExtraVis[i];
       }
       if (glassGroup) glassGroup.visible = prevGlassVis;
       if (cloudsGroup) cloudsGroup.visible = prevCloudsVis;

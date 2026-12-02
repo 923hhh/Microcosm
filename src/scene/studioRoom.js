@@ -99,6 +99,8 @@ export function createStudioRoom(assets) {
   group.add(backdropDome);
 
   let currentMode = 'studio';
+  const studioBase = new THREE.Color('#463222');
+  const galleryBase = new THREE.Color('#25272b');
   const dayCenter = new THREE.Color('#362e26');
   const dayEdge = new THREE.Color('#0b0a09');
   const nightCenter = new THREE.Color('#131926');
@@ -107,13 +109,13 @@ export function createStudioRoom(assets) {
 
   function setRoomMode(mode) {
     currentMode = mode;
-    deskMat.color.set(mode === 'studio' ? '#463222' : '#25272b');
+    deskMat.color.copy(mode === 'studio' ? studioBase : galleryBase);
   }
 
   function updateAtmosphere({ sunElevation, stormDim = 0, cabinLightsOn = false }) {
     const dayFactor = Math.max(0, Math.min(1, (sunElevation + 0.15) / 0.85));
     const dim = 1 - stormDim * 0.35;
-    const base = currentMode === 'studio' ? new THREE.Color('#463222') : new THREE.Color('#25272b');
+    const base = currentMode === 'studio' ? studioBase : galleryBase;
     deskMat.color.copy(base).multiplyScalar((0.55 + dayFactor * 0.45) * dim);
 
     const targetNightGlow = cabinLightsOn ? (1 - dayFactor * 0.8) : 0.0;

@@ -242,8 +242,8 @@ export function createTerrain(assets) {
   const group = new THREE.Group();
   group.name = 'TerrainGroup';
 
-  const segX = 220;
-  const segZ = 170;
+  const segX = 140;
+  const segZ = 108;
   const geo = new THREE.PlaneGeometry(TANK_WIDTH, TANK_DEPTH, segX, segZ);
   geo.rotateX(-Math.PI / 2);
 
@@ -473,22 +473,30 @@ export function createTerrain(assets) {
     [-1.15, -0.78, 0.28, 1.3, 1.00],
     [0.98, -0.74, 0.28, 2.4, 1.00],
   ];
-  for (const [cx, cz, th, ry, yStretch] of cragSpecs) {
+  const cragMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    normalMap: assets.pbr.cliffSide.normalMap,
+    normalScale: new THREE.Vector2(1.4, 1.4),
+    roughnessMap: assets.pbr.cliffSide.roughnessMap,
+    color: '#5a5d5c',
+    roughness: 0.90,
+    metalness: 0.04,
+  });
+  const cragInstanced = new THREE.InstancedMesh(assets.rockGeometry, cragMat, cragSpecs.length);
+  cragInstanced.castShadow = true;
+  cragInstanced.receiveShadow = true;
+  const cragDummy = new THREE.Object3D();
+  for (let i = 0; i < cragSpecs.length; i++) {
+    const [cx, cz, th, ry, yStretch] = cragSpecs[i];
     const cy = getTerrainHeight(cx, cz);
-    const crag = assets.cloneNormalizedModel('boulder', th, true);
-    if (crag) {
-      crag.traverse((child) => {
-        if (child.isMesh && child.material) {
-          child.material.color.set('#73787a');
-          child.material.roughness = 0.90;
-        }
-      });
-      crag.position.set(cx, cy - th * 0.56, cz);
-      crag.rotation.set(0.05, ry, -0.04);
-      crag.scale.set(1.12, yStretch, 0.95);
-      group.add(crag);
-    }
+    cragDummy.position.set(cx, cy - th * 0.72, cz);
+    cragDummy.rotation.set(0.05, ry, -0.04);
+    cragDummy.scale.set(th * 1.12, th * yStretch, th * 0.95);
+    cragDummy.updateMatrix();
+    cragInstanced.setMatrixAt(i, cragDummy.matrix);
   }
+  cragInstanced.instanceMatrix.needsUpdate = true;
+  group.add(cragInstanced);
 
   // Smooth river & lakebed pebbles confined strictly inside lakebed and stream chute
   const pebbleGeo = new THREE.IcosahedronGeometry(0.044, 1);
@@ -499,7 +507,7 @@ export function createTerrain(assets) {
   });
   const PEBBLE_COUNT = 160;
   const pebbleMesh = new THREE.InstancedMesh(pebbleGeo, pebbleMat, PEBBLE_COUNT);
-  pebbleMesh.castShadow = true;
+  pebbleMesh.castShadow = false;
   pebbleMesh.receiveShadow = true;
 
   const pDummy = new THREE.Object3D();
@@ -553,6 +561,14 @@ export function createTerrain(assets) {
   const cMeadow = new THREE.Color();
   const cCliff = new THREE.Color();
   const cSwamp = new THREE.Color();
+  const gMeadow = new THREE.Color();
+  const gMeadowWarm = new THREE.Color();
+  const gCliff = new THREE.Color();
+  const gMoss = new THREE.Color();
+  const gShore = new THREE.Color();
+  const gTrail = new THREE.Color();
+  const gSwamp = new THREE.Color();
+  const gUnder = new THREE.Color();
 
   function updateSeason(weights, snowAmount) {
     terrainUniforms.uSnow.value = snowAmount;
@@ -580,14 +596,14 @@ export function createTerrain(assets) {
       return out;
     };
 
-    const gMeadow = mixPalette('meadow', new THREE.Color());
-    const gMeadowWarm = mixPalette('meadowWarm', new THREE.Color());
-    const gCliff = mixPalette('cliff', new THREE.Color());
-    const gMoss = mixPalette('moss', new THREE.Color());
-    const gShore = mixPalette('shore', new THREE.Color());
-    const gTrail = mixPalette('trail', new THREE.Color());
-    const gSwamp = mixPalette('swamp', new THREE.Color());
-    const gUnder = mixPalette('underwater', new THREE.Color());
+    mixPalette('meadow', gMeadow);
+    mixPalette('meadowWarm', gMeadowWarm);
+    mixPalette('cliff', gCliff);
+    mixPalette('moss', gMoss);
+    mixPalette('shore', gShore);
+    mixPalette('trail', gTrail);
+    mixPalette('swamp', gSwamp);
+    mixPalette('underwater', gUnder);
 
     for (let i = 0; i < meta.length; i++) {
       const m = meta[i];

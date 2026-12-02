@@ -106,12 +106,14 @@ async function init() {
     antialias: true,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.98;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
 
   const assets = await loadTerrariumAssets(renderer, (pct) => {
     if (loadingBarFill) loadingBarFill.style.width = `${pct}%`;
@@ -221,29 +223,44 @@ async function init() {
   let isPlayingTime = false;
   let roomMode = 'studio';
   let dofEnabled = true;
-  let qualityMode = 'high';
+  let qualityMode = 'balanced';
   let interactor = null;
   let latestAtmo = atmosphere.update(0.016, hour, 0, 0);
+  const waterExtraHideList = [
+    floraSystem.grassMesh,
+    floraSystem.detailDecorGroup,
+    weatherSystem.group,
+    sunbeamsSystem.group,
+  ];
 
   function setQuality(mode) {
-    qualityMode = mode === 'balanced' ? 'balanced' : 'high';
+    qualityMode = mode === 'high' ? 'high' : 'balanced';
+    const isHigh = qualityMode === 'high';
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const dpr = Math.min(window.devicePixelRatio, qualityMode === 'high' ? 2 : 1.25);
+    const dpr = Math.min(window.devicePixelRatio, isHigh ? 1.5 : 1.25);
+    const halfW = Math.max(2, Math.floor(w * 0.5));
+    const halfH = Math.max(2, Math.floor(h * 0.5));
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h);
     composer.setSize(w, h);
-    gtaoPass.setSize(w, h);
-    bloomPass.setSize(w, h);
+    gtaoPass.enabled = isHigh;
+    if (isHigh) {
+      gtaoPass.setSize(halfW, halfH);
+      gtaoPass.updateGtaoMaterial({ samples: 8 });
+      gtaoPass.updatePdMaterial({ samples: 8 });
+    }
+    bloomPass.setSize(halfW, halfH);
     waterSystem.setQuality(qualityMode);
     waterSystem.resize(w, h, dpr);
     cloudsSystem.setQuality(qualityMode);
-    gtaoPass.updateGtaoMaterial({ samples: qualityMode === 'high' ? 12 : 6 });
     tiltShiftPass.uniforms.uResolution.value.set(Math.max(2, Math.floor(w * dpr)), Math.max(2, Math.floor(h * dpr)));
     return qualityMode;
   }
   let lastSeasonKey = '';
   let camAnim = null;
+  let frameCount = 0;
+  let lastShadowHour = -99;
 
   controls.autoRotate = false;
   controls.autoRotateSpeed = 0.35;
@@ -259,7 +276,7 @@ async function init() {
 
   const hud = createControlsHUD({
     root: hudRoot,
-    initialState: { hour, seasonProgress, isPlaying: isPlayingTime },
+    initialState: { hour, seasonProgress, isPlaying: isPlayingTime, qualityMode },
     onTimeChange(nextHour) {
       hour = nextHour;
       cabinSystem.clearManualLightOverride();
@@ -351,7 +368,33 @@ async function init() {
     },
     feedFish: (x = 0.95, z = 1.85) => faunaSystem.feedFishAt(x, z, 5),
     setQuality,
+    getRenderStats: () => {
+      const prevAuto = renderer.info.autoReset;
+      renderer.info.autoReset = false;
+      renderer.info.reset();
+      waterSystem.renderWaterPasses(
+        renderer,
+        scene,
+        camera,
+        terrariumTank.glassGroup,
+        cloudsSystem.group,
+        waterExtraHideList
+      );
+      composer.render();
+      const stats = {
+        qualityMode,
+        calls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+        geometries: renderer.info.memory.geometries,
+        textures: renderer.info.memory.textures,
+        dpr: renderer.getPixelRatio(),
+      };
+      renderer.info.autoReset = prevAuto;
+      return stats;
+    },
   };
+
+  setQuality(qualityMode);
 
   interactor = createInteractor({
     domElement: renderer.domElement,
@@ -373,12 +416,14 @@ async function init() {
   window.addEventListener('resize', () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    const halfW = Math.max(2, Math.floor(w * 0.5));
+    const halfH = Math.max(2, Math.floor(h * 0.5));
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
     composer.setSize(w, h);
-    gtaoPass.setSize(w, h);
-    bloomPass.setSize(w, h);
+    if (qualityMode === 'high') gtaoPass.setSize(halfW, halfH);
+    bloomPass.setSize(halfW, halfH);
     waterSystem.resize(w, h, renderer.getPixelRatio());
     const dpr = renderer.getPixelRatio();
     tiltShiftPass.uniforms.uResolution.value.set(Math.max(2, Math.floor(w * dpr)), Math.max(2, Math.floor(h * dpr)));
@@ -417,7 +462,8 @@ async function init() {
     }
 
     const seasonSignature = `${latestAtmo.weights.spring.toFixed(2)}_${latestAtmo.weights.summer.toFixed(2)}_${latestAtmo.weights.autumn.toFixed(2)}_${latestAtmo.weights.winter.toFixed(2)}_${latestAtmo.snowAmount.toFixed(2)}`;
-    if (seasonSignature !== lastSeasonKey) {
+    const seasonChanged = seasonSignature !== lastSeasonKey;
+    if (seasonChanged) {
       terrainSystem.updateSeason(latestAtmo.weights, latestAtmo.snowAmount);
       lastSeasonKey = seasonSignature;
     }
@@ -524,7 +570,24 @@ async function init() {
     }
 
     controls.update();
-    waterSystem.renderWaterPasses(renderer, scene, camera, terrariumTank.glassGroup, cloudsSystem.group);
+    if (
+      frameCount === 0 ||
+      Math.abs(hour - lastShadowHour) > 0.02 ||
+      seasonChanged ||
+      (frameCount % 4 === 0)
+    ) {
+      renderer.shadowMap.needsUpdate = true;
+      lastShadowHour = hour;
+    }
+    frameCount++;
+    waterSystem.renderWaterPasses(
+      renderer,
+      scene,
+      camera,
+      terrariumTank.glassGroup,
+      cloudsSystem.group,
+      waterExtraHideList
+    );
     composer.render();
   }
 

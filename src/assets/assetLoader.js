@@ -185,6 +185,69 @@ function createDioramaCutawayTexture() {
   return { map, normalMap };
 }
 
+function createSculptedRockGeometry(seed = 1.7) {
+  const geo = new THREE.IcosahedronGeometry(0.5, 2);
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+
+  const rockNoise = (x, y, z) => {
+    const a = Math.sin(x * 5.1 + y * 3.3 + seed) * Math.cos(z * 5.4 - x * 2.1);
+    const b = Math.sin(z * 8.3 + y * 7.1 - seed * 2.1) * Math.cos(x * 7.9 + y * 3.7);
+    const strata = Math.sin(y * 11.0 + x * 2.5 - z * 1.9) * 0.05;
+    const ridge = 1.0 - Math.abs(Math.sin(x * 3.8 - z * 4.1 + y * 2.4));
+    return a * 0.16 + b * 0.07 + strata + (ridge - 0.5) * 0.18;
+  };
+
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+
+    const n = rockNoise(x, y, z);
+    const disp = 1.0 + n;
+    // Broaden lower flanks for natural embedded granite profile
+    const baseBroaden = y < 0 ? 1.0 + Math.min(0.28, -y * 0.55) : 1.0 - y * 0.18;
+    x *= disp * 1.38 * baseBroaden;
+    z *= disp * 1.24 * baseBroaden;
+    y *= disp * 0.84;
+
+    if (y < -0.16) {
+      y = -0.16 + (y + 0.16) * 0.25;
+    }
+
+    pos.setXYZ(i, x, y, z);
+    uv.setXY(i, x * 1.15 + z * 0.55 + 0.5, y * 1.15 + z * 0.35 + 0.5);
+  }
+
+  geo.computeBoundingBox();
+  const box = geo.boundingBox;
+  const sizeY = Math.max(0.0001, box.max.y - box.min.y);
+  const cx = (box.min.x + box.max.x) * 0.5;
+  const cz = (box.min.z + box.max.z) * 0.5;
+  const minY = box.min.y;
+
+  const invY = 1.0 / sizeY;
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const nx = (pos.getX(i) - cx) * invY;
+    const ny = (pos.getY(i) - minY) * invY;
+    const nz = (pos.getZ(i) - cz) * invY;
+    pos.setXYZ(i, nx, ny, nz);
+
+    // Subtle vertical crevice AO & sun-bleached granite ridge variation
+    const shade = 0.62 + Math.min(0.38, Math.pow(ny, 0.75) * 0.38);
+    colors[i * 3] = shade * 0.98;
+    colors[i * 3 + 1] = shade * 1.0;
+    colors[i * 3 + 2] = shade * 1.02;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+  geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
 export async function loadTerrariumAssets(renderer, onProgress) {
   const manager = new THREE.LoadingManager();
   manager.onProgress = (_url, loaded, total) => {
@@ -264,10 +327,8 @@ export async function loadTerrariumAssets(renderer, onProgress) {
     planks,
     roofTiles,
     bark,
-    boulderModel,
     fernModel,
     mossModel,
-    driftwoodModel,
   ] = await Promise.all([
     loadHDRI('./assets/hdri/studio_small_09_1k.hdr'),
     loadPBRSet('black_walnut_veneer_01', 4, 3),
@@ -278,20 +339,16 @@ export async function loadTerrariumAssets(renderer, onProgress) {
     loadPBRSet('brown_planks_05', 2, 2),
     loadPBRSet('clay_roof_tiles_02', 2, 2),
     loadPBRSet('bark_brown_02', 2, 3),
-    loadGLTF('boulder_01'),
     loadGLTF('fern_02'),
     loadGLTF('moss_01'),
-    loadGLTF('dead_tree_trunk'),
   ]);
 
   const models = {
-    boulder: boulderModel,
     fern: fernModel,
     moss: mossModel,
-    driftwood: driftwoodModel,
   };
 
-  function cloneNormalizedModel(key, targetHeight = 1.0, cloneMaterials = false) {
+  function cloneNormalizedModel(key, targetHeight = 1.0, cloneMaterials = false, castShadow = true) {
     const src = models[key];
     if (!src) return null;
 
@@ -319,7 +376,7 @@ export async function loadTerrariumAssets(renderer, onProgress) {
 
     wrapper.traverse((child) => {
       if (child.isMesh) {
-        child.castShadow = true;
+        child.castShadow = castShadow;
         child.receiveShadow = true;
         if (cloneMaterials && child.material) {
           child.material = child.material.clone();
@@ -332,6 +389,7 @@ export async function loadTerrariumAssets(renderer, onProgress) {
   if (onProgress) onProgress(100);
 
   const cutaway = createDioramaCutawayTexture();
+  const rockGeometry = createSculptedRockGeometry();
 
   return {
     envMap,
@@ -345,6 +403,7 @@ export async function loadTerrariumAssets(renderer, onProgress) {
       roofTiles,
       bark,
     },
+    rockGeometry,
     cutawayStrataMap: cutaway.map,
     cutawayStrataNormalMap: cutaway.normalMap,
     leafCard: createLeafCardTexture(),

@@ -82,7 +82,9 @@ export function createControlsHUD({
         <button class="pop-action" id="btn-drift">↻ 展陈缓游</button>
         <button class="pop-action active" id="btn-glass">玻璃壁</button>
         <button class="pop-action active" id="btn-dof">微距景深</button>
-        <button class="pop-action active" id="btn-quality">画质 · 高清</button>
+        <button class="pop-action ${initialState.qualityMode === 'high' ? 'active' : ''}" id="btn-quality">${
+          initialState.qualityMode === 'high' ? '画质 · 高清' : '画质 · 流畅'
+        }</button>
       </div>
       <div class="pop-hint">
         拖动外环轮回四季，拖动内环调节昼夜，中心键开启自动轮回 · 双击湖面撒鱼食

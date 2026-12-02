@@ -64,14 +64,14 @@ function createTaperedTubeGeometry(curve, tubularSegments, rStart, rEnd, radialS
 }
 
 function createCurvedGrassBladeGeometry() {
-  const segs = 3;
+  const segs = 2;
   const positions = [];
   const uvs = [];
   const indices = [];
 
   for (let i = 0; i <= segs; i++) {
     const t = i / segs;
-    const width = 0.0072 * (1 - t * 0.92);
+    const width = 0.0086 * (1 - t * 0.92);
     const y = t * 0.088;
     const archZ = t * t * 0.026;
     positions.push(-width, y, archZ);
@@ -96,7 +96,7 @@ function createCurvedGrassBladeGeometry() {
 }
 
 function createCurvedCardGeometry(w, h, bend = 0.04) {
-  const geo = new THREE.PlaneGeometry(w, h, 3, 3);
+  const geo = new THREE.PlaneGeometry(w, h, 2, 2);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
@@ -270,6 +270,13 @@ export function createFlora(assets) {
     buildMiniaturePine(px, pz, psc, 110 + i * 7);
   }
 
+  const dummy = new THREE.Object3D();
+
+  const leafUniforms = {
+    uTime: { value: 0 },
+    uWind: { value: 1.0 },
+    uWinterShrink: { value: 1.0 },
+  };
   const leafCardGeo = createCurvedCardGeometry(1.0, 1.0, 0.08);
   const leafCardMat = new THREE.MeshStandardMaterial({
     map: assets.leafCard,
@@ -277,11 +284,51 @@ export function createFlora(assets) {
     side: THREE.DoubleSide,
     roughness: 0.78,
   });
+  leafCardMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = leafUniforms.uTime;
+    shader.uniforms.uWind = leafUniforms.uWind;
+    shader.uniforms.uWinterShrink = leafUniforms.uWinterShrink;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        uniform float uWind;
+        uniform float uWinterShrink;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        transformed *= uWinterShrink;
+        #ifdef USE_INSTANCING
+          vec4 iOrigin = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          float lPhase = iOrigin.x * 3.7 + iOrigin.z * 2.9 + iOrigin.y * 4.3;
+          float lSway = sin(uTime * 1.9 + lPhase) * 0.045 * uWind;
+          float lc = cos(lSway);
+          float ls = sin(lSway);
+          transformed.yz = mat2(lc, -ls, ls, lc) * transformed.yz;
+          transformed.xz = mat2(lc, -ls * 0.5, ls * 0.5, lc) * transformed.xz;
+        #endif`
+      );
+  };
   const leafInstanced = new THREE.InstancedMesh(leafCardGeo, leafCardMat, deciduousSprigs.length);
   leafInstanced.castShadow = true;
   leafInstanced.receiveShadow = true;
+  for (let i = 0; i < deciduousSprigs.length; i++) {
+    const sp = deciduousSprigs[i];
+    dummy.position.copy(sp.pos);
+    dummy.rotation.set(sp.rotX, sp.rotY, sp.rotZ);
+    dummy.scale.setScalar(sp.scale);
+    dummy.updateMatrix();
+    leafInstanced.setMatrixAt(i, dummy.matrix);
+  }
+  leafInstanced.instanceMatrix.needsUpdate = true;
   group.add(leafInstanced);
 
+  const pineUniforms = {
+    uTime: { value: 0 },
+    uWind: { value: 1.0 },
+  };
   const pineCardGeo = createCurvedCardGeometry(1.0, 1.0, 0.07);
   const pineCardMat = new THREE.MeshStandardMaterial({
     map: assets.pineBoughCard,
@@ -290,12 +337,49 @@ export function createFlora(assets) {
     roughness: 0.86,
     color: '#ffffff',
   });
+  pineCardMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = pineUniforms.uTime;
+    shader.uniforms.uWind = pineUniforms.uWind;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        uniform float uWind;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec4 pOrigin = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          float pPhase = pOrigin.x * 3.1 + pOrigin.z * 2.7 + pOrigin.y * 3.9;
+          float pSway = sin(uTime * 1.6 + pPhase) * 0.03 * uWind;
+          float pc = cos(pSway);
+          float ps = sin(pSway);
+          transformed.yz = mat2(pc, -ps, ps, pc) * transformed.yz;
+        #endif`
+      );
+  };
   const pineInstanced = new THREE.InstancedMesh(pineCardGeo, pineCardMat, pineBoughs.length);
   pineInstanced.castShadow = true;
   pineInstanced.receiveShadow = true;
+  for (let i = 0; i < pineBoughs.length; i++) {
+    const pb = pineBoughs[i];
+    dummy.position.copy(pb.pos);
+    dummy.rotation.set(0, pb.rotY, 0);
+    dummy.rotateX(pb.pitch);
+    dummy.scale.setScalar(pb.scale);
+    dummy.updateMatrix();
+    pineInstanced.setMatrixAt(i, dummy.matrix);
+  }
+  pineInstanced.instanceMatrix.needsUpdate = true;
   group.add(pineInstanced);
 
-  // 2. Real Photoscanned GLTF Ferns (`fern_02`) & Moss Cushions (`moss_01`) + Swamp Driftwood (`dead_tree_trunk`)
+  // 2. Real Photoscanned GLTF Ferns (`fern_02`) & Moss Cushions (`moss_01`) + Sculpted Swamp Driftwood
+  const detailDecorGroup = new THREE.Group();
+  detailDecorGroup.name = 'FloraDetailDecor';
+  group.add(detailDecorGroup);
+
   const fernLocations = [
     [-0.68, -0.62, 0.22], [0.38, -0.56, 0.24], [-0.52, 0.35, 0.20], [0.48, 0.36, 0.22],
     [-2.42, 0.22, 0.20], [-1.72, 0.25, 0.18], [1.95, 0.05, 0.24], [2.15, 0.78, 0.22],
@@ -307,11 +391,11 @@ export function createFlora(assets) {
     if (distanceToStream(fx, fz) < 0.44) continue;
     const fy = getTerrainHeight(fx, fz);
     if (fy < WATER_LEVEL + 0.01) continue;
-    const f = assets.cloneNormalizedModel('fern', fh);
+    const f = assets.cloneNormalizedModel('fern', fh, false, false);
     if (f) {
       f.position.set(fx, fy - 0.02, fz);
       f.rotation.y = i * 1.4;
-      group.add(f);
+      detailDecorGroup.add(f);
       fernClones.push(f);
     }
   }
@@ -323,24 +407,43 @@ export function createFlora(assets) {
   for (let i = 0; i < mossLocations.length; i++) {
     const [mx, mz, mh] = mossLocations[i];
     const my = getTerrainHeight(mx, mz);
-    const m = assets.cloneNormalizedModel('moss', mh);
+    const m = assets.cloneNormalizedModel('moss', mh, false, false);
     if (m) {
       m.position.set(mx, my - 0.015, mz);
       m.rotation.y = i * 1.9;
-      group.add(m);
+      detailDecorGroup.add(m);
     }
   }
 
-  // Real photoscanned driftwood resting in the right swamp cove
-  const scannedDriftwood = assets.cloneNormalizedModel('driftwood', 0.32);
-  if (scannedDriftwood) {
-    scannedDriftwood.position.set(2.55, SWAMP_LEVEL - 0.08, 0.18);
-    scannedDriftwood.rotation.set(0.12, 0.85, 0.15);
-    group.add(scannedDriftwood);
-  }
+  // Lightweight sculpted gnarled driftwood log resting in the right swamp cove (~320 tris vs 101K raw scan)
+  const driftwoodGroup = new THREE.Group();
+  const mainLogCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.22, 0.02, -0.04),
+    new THREE.Vector3(-0.04, 0.055, 0.02),
+    new THREE.Vector3(0.14, 0.095, -0.02),
+    new THREE.Vector3(0.28, 0.14, 0.04),
+  ]);
+  const mainLog = new THREE.Mesh(createTaperedTubeGeometry(mainLogCurve, 12, 0.042, 0.018, 7), barkMat);
+  mainLog.castShadow = true;
+  mainLog.receiveShadow = true;
+  driftwoodGroup.add(mainLog);
+  const snag1Curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.05, 0.065, 0.01),
+    new THREE.Vector3(0.12, 0.14, 0.08),
+  ]);
+  const snag1 = new THREE.Mesh(createTaperedTubeGeometry(snag1Curve, 6, 0.018, 0.006, 5), barkMat);
+  const snag2Curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.08, 0.045, 0.01),
+    new THREE.Vector3(-0.15, 0.11, -0.07),
+  ]);
+  const snag2 = new THREE.Mesh(createTaperedTubeGeometry(snag2Curve, 6, 0.016, 0.005, 5), barkMat);
+  driftwoodGroup.add(snag1, snag2);
+  driftwoodGroup.position.set(2.55, SWAMP_LEVEL - 0.08, 0.18);
+  driftwoodGroup.rotation.set(0.12, 0.85, 0.15);
+  group.add(driftwoodGroup);
 
-  // 3. ~8,800 Ultra-Fine Short Velvety Grass Blades with Backlit Subsurface Scattering (SSS)
-  const GRASS_COUNT = 8800;
+  // 3. ~4,600 Ultra-Fine Short Velvety Grass Blades with Backlit Subsurface Scattering (SSS)
+  const GRASS_COUNT = 4600;
   const bladeGeo = createCurvedGrassBladeGeometry();
 
   const grassUniforms = {
@@ -428,7 +531,6 @@ export function createFlora(assets) {
   const grassMesh = new THREE.InstancedMesh(bladeGeo, grassMat, GRASS_COUNT);
   grassMesh.receiveShadow = true;
 
-  const dummy = new THREE.Object3D();
   const grassTint = new THREE.Color();
   let placed = 0;
   let clumpAttempts = 0;
@@ -499,7 +601,7 @@ export function createFlora(assets) {
       const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.011, h, 5), reedMat);
       stalk.position.set(ox, ry + h * 0.42, oz);
       stalk.rotation.z = (seededRand(i + k) - 0.5) * 0.26;
-      stalk.castShadow = true;
+      stalk.castShadow = false;
       group.add(stalk);
       if (k % 2 === 0) {
         const head = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.07, 7), cattailHeadMat);
@@ -574,6 +676,15 @@ export function createFlora(assets) {
   const sproutingPlants = [];
   const bloomMotes = [];
   const flowerColors = ['#f6d458', '#e99eb6', '#b7a9f2', '#f7f3eb'];
+  const flowerStemGeo = new THREE.CylinderGeometry(0.003, 0.005, 0.058, 4);
+  const flowerPetalGeo = new THREE.SphereGeometry(0.010, 6, 5);
+  const flowerCoreGeo = new THREE.SphereGeometry(0.007, 6, 6);
+  const flowerPetalMats = new Map(
+    flowerColors.map((hex) => [hex, new THREE.MeshStandardMaterial({ color: hex, roughness: 0.55 })])
+  );
+  const mushroomStemGeo = new THREE.CylinderGeometry(0.006, 0.010, 0.044, 6);
+  const mushroomCapGeo = new THREE.SphereGeometry(0.026, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.56);
+  const mushroomStemMat = new THREE.MeshStandardMaterial({ color: '#d7dfd9', roughness: 0.7 });
 
   function spawnBloomMotes(x, y, z, colorHex) {
     for (let i = 0; i < 6; i++) {
@@ -605,20 +716,24 @@ export function createFlora(assets) {
     if (y < WATER_LEVEL + 0.02) return;
     const fGroup = new THREE.Group();
     fGroup.position.set(x, y - 0.008, z);
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.005, 0.058, 4), reedMat);
+    const stem = new THREE.Mesh(flowerStemGeo, reedMat);
     stem.position.y = 0.028;
     fGroup.add(stem);
 
-    const pMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.55 });
+    let pMat = flowerPetalMats.get(colorHex);
+    if (!pMat) {
+      pMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.55 });
+      flowerPetalMats.set(colorHex, pMat);
+    }
     for (let p = 0; p < 5; p++) {
       const pa = (p / 5) * Math.PI * 2;
-      const pet = new THREE.Mesh(new THREE.SphereGeometry(0.010, 6, 5), pMat);
+      const pet = new THREE.Mesh(flowerPetalGeo, pMat);
       pet.scale.set(1.2, 0.45, 0.8);
       pet.position.set(Math.cos(pa) * 0.011, 0.058, Math.sin(pa) * 0.011);
       pet.rotation.y = -pa;
       fGroup.add(pet);
     }
-    const core = new THREE.Mesh(new THREE.SphereGeometry(0.007, 6, 6), stamenMat);
+    const core = new THREE.Mesh(flowerCoreGeo, stamenMat);
     core.position.y = 0.060;
     fGroup.add(core);
 
@@ -635,10 +750,7 @@ export function createFlora(assets) {
     if (y < WATER_LEVEL + 0.01) return;
     const mGroup = new THREE.Group();
     mGroup.position.set(x, y - 0.008, z);
-    const stem = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.006, 0.010, 0.044, 6),
-      new THREE.MeshStandardMaterial({ color: '#d7dfd9', roughness: 0.7 })
-    );
+    const stem = new THREE.Mesh(mushroomStemGeo, mushroomStemMat);
     stem.position.y = 0.022;
     const capMat = new THREE.MeshStandardMaterial({
       color: '#8cf4de',
@@ -646,7 +758,7 @@ export function createFlora(assets) {
       emissiveIntensity: 0.1,
       roughness: 0.35,
     });
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 7, 0, Math.PI * 2, 0, Math.PI * 0.56), capMat);
+    const cap = new THREE.Mesh(mushroomCapGeo, capMat);
     cap.position.y = 0.044;
     mGroup.add(stem, cap);
 
@@ -659,7 +771,7 @@ export function createFlora(assets) {
     glowMushrooms.push({ mat: capMat, phase: Math.random() * 6 });
   }
 
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 12; i++) {
     const fx = -2.9 + seededRand(i * 4.1) * 5.6;
     const fz = 0.1 + seededRand(i * 7.3) * 2.1;
     if (getTerrainHeight(fx, fz) > WATER_LEVEL + 0.05 && distanceToTrail(fx, fz) > 0.16) {
@@ -743,10 +855,14 @@ export function createFlora(assets) {
   }
 
   let elapsed = 0;
+  let lastFloraSeasonSig = '';
   const cDec = [new THREE.Color(), new THREE.Color(), new THREE.Color()];
   const cChr = [new THREE.Color(), new THREE.Color(), new THREE.Color()];
   const tmpCol = new THREE.Color();
   const pineCol = new THREE.Color();
+  const pineDark = new THREE.Color('#1a361e');
+  const pineTip = new THREE.Color('#39693d');
+  const pineSnow = new THREE.Color('#bfd3e2');
 
   function mixPalette(pal, idx, weights, out) {
     const sp = pal.spring[idx];
@@ -768,6 +884,12 @@ export function createFlora(assets) {
     grassUniforms.uBrushStrength.value *= Math.exp(-dt * 3.2);
     if (sunDir) grassUniforms.uSunDir.value.copy(sunDir);
 
+    leafUniforms.uTime.value = elapsed;
+    leafUniforms.uWind.value = windStrength;
+    leafUniforms.uWinterShrink.value = Math.max(0.15, 1 - weights.winter * 0.85);
+    pineUniforms.uTime.value = elapsed;
+    pineUniforms.uWind.value = windStrength;
+
     grassUniforms.uSeasonCol.value.setRGB(
       GRASS_SEASON_COLORS.spring.r * weights.spring +
         GRASS_SEASON_COLORS.summer.r * weights.summer +
@@ -783,55 +905,38 @@ export function createFlora(assets) {
         GRASS_SEASON_COLORS.winter.b * weights.winter
     );
 
-    for (let k = 0; k < 3; k++) {
-      mixPalette(DECIDUOUS_PALETTES, k, weights, cDec[k]);
-      mixPalette(CHERRY_PALETTES, k, weights, cChr[k]);
-    }
+    const floraSig = `${weights.spring.toFixed(2)}_${weights.summer.toFixed(2)}_${weights.autumn.toFixed(2)}_${weights.winter.toFixed(2)}_${snowAmount.toFixed(2)}`;
+    if (floraSig !== lastFloraSeasonSig) {
+      lastFloraSeasonSig = floraSig;
+      for (let k = 0; k < 3; k++) {
+        mixPalette(DECIDUOUS_PALETTES, k, weights, cDec[k]);
+        mixPalette(CHERRY_PALETTES, k, weights, cChr[k]);
+      }
 
-    const winterShrink = Math.max(0.15, 1 - weights.winter * 0.85);
-    for (let i = 0; i < deciduousSprigs.length; i++) {
-      const sp = deciduousSprigs[i];
-      const sway = Math.sin(elapsed * 1.9 + sp.phase) * 0.045 * windStrength;
-      dummy.position.copy(sp.pos);
-      dummy.rotation.set(sp.rotX + sway, sp.rotY + sway * 0.5, sp.rotZ);
-      dummy.scale.setScalar(sp.scale * winterShrink);
-      dummy.updateMatrix();
-      leafInstanced.setMatrixAt(i, dummy.matrix);
+      for (let i = 0; i < deciduousSprigs.length; i++) {
+        const sp = deciduousSprigs[i];
+        tmpCol.copy(sp.isCherry ? cChr[sp.colorIdx] : cDec[sp.colorIdx]);
+        leafInstanced.setColorAt(i, tmpCol);
+      }
+      if (leafInstanced.instanceColor) leafInstanced.instanceColor.needsUpdate = true;
 
-      tmpCol.copy(sp.isCherry ? cChr[sp.colorIdx] : cDec[sp.colorIdx]);
-      leafInstanced.setColorAt(i, tmpCol);
-    }
-    leafInstanced.instanceMatrix.needsUpdate = true;
-    if (leafInstanced.instanceColor) leafInstanced.instanceColor.needsUpdate = true;
+      for (let i = 0; i < pineBoughs.length; i++) {
+        const pb = pineBoughs[i];
+        pineCol.copy(pineDark).lerp(pineTip, pb.tierNorm ?? 0.5).lerp(pineSnow, snowAmount * 0.65);
+        pineInstanced.setColorAt(i, pineCol);
+      }
+      if (pineInstanced.instanceColor) pineInstanced.instanceColor.needsUpdate = true;
 
-    const pineDark = new THREE.Color('#1a361e');
-    const pineTip = new THREE.Color('#39693d');
-    const pineSnow = new THREE.Color('#bfd3e2');
-    for (let i = 0; i < pineBoughs.length; i++) {
-      const pb = pineBoughs[i];
-      const sway = Math.sin(elapsed * 1.6 + pb.phase) * 0.03 * windStrength;
-      dummy.position.copy(pb.pos);
-      dummy.rotation.set(0, pb.rotY, 0);
-      dummy.rotateX(pb.pitch + sway);
-      dummy.scale.setScalar(pb.scale);
-      dummy.updateMatrix();
-      pineInstanced.setMatrixAt(i, dummy.matrix);
+      const fernWinter = Math.max(0.42, 1 - weights.winter * 0.58);
+      for (let i = 0; i < fernClones.length; i++) {
+        fernClones[i].scale.setScalar(fernWinter);
+      }
 
-      pineCol.copy(pineDark).lerp(pineTip, pb.tierNorm ?? 0.5).lerp(pineSnow, snowAmount * 0.65);
-      pineInstanced.setColorAt(i, pineCol);
-    }
-    pineInstanced.instanceMatrix.needsUpdate = true;
-    if (pineInstanced.instanceColor) pineInstanced.instanceColor.needsUpdate = true;
-
-    const fernWinter = Math.max(0.42, 1 - weights.winter * 0.58);
-    for (let i = 0; i < fernClones.length; i++) {
-      fernClones[i].scale.setScalar(fernWinter);
-    }
-
-    const bloomVis = Math.max(0.01, weights.spring * 0.8 + weights.summer * 1.1 + weights.autumn * 0.25);
-    for (const f of lotusFlowers) {
-      f.visible = bloomVis > 0.12;
-      f.scale.setScalar(bloomVis);
+      const bloomVis = Math.max(0.01, weights.spring * 0.8 + weights.summer * 1.1 + weights.autumn * 0.25);
+      for (const f of lotusFlowers) {
+        f.visible = bloomVis > 0.12;
+        f.scale.setScalar(bloomVis);
+      }
     }
 
     for (const gm of glowMushrooms) {
@@ -883,6 +988,8 @@ export function createFlora(assets) {
 
   return {
     group,
+    grassMesh,
+    detailDecorGroup,
     lilyPadPositions,
     plantAt,
     applyWindBrush,

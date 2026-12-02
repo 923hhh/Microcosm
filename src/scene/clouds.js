@@ -58,13 +58,10 @@ const CLOUD_FRAGMENT_SHADER = `
 
   float fbm3D(vec3 p) {
     float val = 0.0;
-    float amp = 0.55;
+    float amp = 0.58;
     val += amp * noise3D(p);
-    p = p * 2.08 + vec3(1.7, 3.1, 2.3);
-    amp *= 0.48;
-    val += amp * noise3D(p);
-    p = p * 2.04 + vec3(4.2, 1.5, 5.1);
-    amp *= 0.45;
+    p = p * 2.12 + vec3(1.7, 3.1, 2.3);
+    amp *= 0.44;
     val += amp * noise3D(p);
     return val;
   }
@@ -154,8 +151,9 @@ const CLOUD_FRAGMENT_SHADER = `
       float dens = cloudDensity(p, uTime, uSeed);
 
       if (dens > 0.004) {
-        float lDens = cloudDensity(p + lightStepLocal, uTime, uSeed)
-                    + cloudDensity(p + lightStepLocal * 2.3, uTime, uSeed) * 0.65;
+        float lMask1 = smoothstep(0.16, -0.40, cloudShapeSDF(p + lightStepLocal, uSeed));
+        float lMask2 = smoothstep(0.16, -0.40, cloudShapeSDF(p + lightStepLocal * 2.2, uSeed));
+        float lDens = (lMask1 + lMask2 * 0.65) * (0.88 + uStormAmount * 0.35);
         float lightTrans = exp(-lDens * 2.15);
         float heightGrad = smoothstep(-0.28, 0.28, p.y);
 
@@ -194,7 +192,7 @@ export function createClouds() {
 
   const sharedUniforms = {
     uTime: { value: 0 },
-    uSteps: { value: 14 },
+    uSteps: { value: 7 },
     uDayFactor: { value: 1.0 },
     uStormAmount: { value: 0.0 },
     uLightning: { value: 0.0 },
@@ -337,7 +335,7 @@ export function createClouds() {
   }
 
   function setQuality(mode) {
-    sharedUniforms.uSteps.value = mode === 'high' ? 14 : 9;
+    sharedUniforms.uSteps.value = mode === 'high' ? 10 : 7;
   }
 
   return {
