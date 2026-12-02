@@ -1,0 +1,18 @@
+{
+  "name": "micro-terrarium",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "微界 · 玻璃生态箱 — Interactive 3D micro-terrarium digital artwork",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  }
+}

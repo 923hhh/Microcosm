@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>微界 · 玻璃生态箱 — Micro Terrarium</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600&family=Noto+Sans+SC:wght@300;400;500&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="terrarium-canvas"></canvas>
+      <div class="vignette-overlay"></div>
+      <div id="hud-root"></div>
+      <div id="loading-overlay">
+        <div class="loading-card">
+          <div class="loading-title">微界 · 玻璃生态箱</div>
+          <div class="loading-sub" id="loading-status">正在载入实景扫描生态素材与 HDRI 光照…</div>
+          <div class="loading-bar-track">
+            <div class="loading-bar-fill" id="loading-bar-fill"></div>
+          </div>
+          <div class="loading-pct" id="loading-pct">0%</div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
