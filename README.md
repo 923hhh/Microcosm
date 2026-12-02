@@ -1,78 +1,141 @@
-# Microcosm · 微界（玻璃生态箱）
+<div align="center">
 
-🌐 **在线体验**：https://923hhh.github.io/Microcosm/
+# Microcosm · 微界
 
-一个基于 **Three.js** 与 **Vite** 构建的交互式 3D 微缩玻璃生态箱数字艺术作品。在书桌光影与可切换玻璃缸壁之中，呈现山崖飞瀑、湖泊溪流、木屋码头、林间沼泽、昼夜晴雨与四季轮回的微缩自然世界。
+**一方置身书桌之上的交互式 3D 微缩玻璃生态箱 · 观昼夜流转，赏四季更迭**
 
-## ✨ 核心特性
+[![Online Demo](https://img.shields.io/badge/Online%20Demo-GitHub%20Pages-2ea44f?style=flat-square&logo=github)](https://923hhh.github.io/Microcosm/)
+[![Three.js](https://img.shields.io/badge/Three.js-%5E0.170-000000?style=flat-square&logo=threedotjs)](https://threejs.org/)
+[![Vite](https://img.shields.io/badge/Vite-%5E6.0-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vite.dev/)
+[![WebGL](https://img.shields.io/badge/WebGL-Shaders%20%26%20PBR-1f6feb?style=flat-square)](https://www.khronos.org/webgl/)
+[![Assets](https://img.shields.io/badge/Assets-Poly%20Haven%20CC0-d97706?style=flat-square)](https://polyhaven.com/)
 
-- **光学双通道水体引擎**（`src/scene/water.js`）：支持瀑布飞沫、阶梯溪流（含水面漫流湿岩表现）、湖泊折射/反射、冬季冰面与冰锥、物理波纹扩散，以及浮萍与莲叶随波律动。
-- **体积云与天象大气**（`src/scene/clouds.js`、`atmosphere.js`、`celestial.js`、`sunbeams.js`）：Raymarched 体积云层、昼夜太阳/月亮轨迹与星空、丁达尔体积光束（God Rays）与书桌工作室环境光照。
-- **地貌与材质细节**（`src/scene/terrain.js`、`terrariumTank.js`、`proceduralTextures.js`）：Triplanar 映射花岗岩山崖、4 层 Sobel 法线地质剖面、单面菲涅尔超白玻璃缸壁、3D PBR 模型与程序化法线贴图。
-- **动态生态与自由生灵**（`src/scene/flora.js`、`fauna.js`、`cabin.js`）：四季植被变色与落叶/积雪响应、木屋暖灯与烟囱炊烟、码头灯笼与划桨小木船、S 形游动与抢食的锦鲤群、自主栖息/起飞/巡航的飞鸟，以及萤火虫、蝴蝶、青蛙、游鸭与麋鹿。
-- **时间与四季轮回双环盘**（`src/ui/controls.js`）：右下角同心圆盘控制 24 小时昼夜循环（内环）与春夏秋冬四季更迭（外环），支持中心一键播放/暂停。
-- **空间化程序音频与微距后期**（`src/audio/soundscape.js`、`main.js`）：Web Audio 空间环境声景（水流、风声、雨雷、鸟鸣虫吟）与 Tilt-Shift 微距景深效果，支持画质与展陈模式切换。
+**[在线体验 Live Demo](https://923hhh.github.io/Microcosm/)** · **[交互指南](#交互探索指南)** · **[渲染与优化](#渲染管线与性能优化)** · **[本地运行](#本地运行)**
 
-## 🕹️ 交互指南
+<br />
 
-### 底部与角落控制栏
-- **时间与四季轮回盘**（右下角）：拖动内环调节时间（0–24h），拖动外环切换四季（春 / 夏 / 秋 / 冬），点击中心按钮切换自动轮回/暂停。
-- **天气菜单**：切换 `晴朗`、`细雨/飘雪`、`雷雨/暴雪`、`薄雾`。
-- **镜头预设**：一键切换 `全景 · 书桌生态`、`特写 · 群峰飞瀑`、`特写 · 林间小屋`、`特写 · 幽静沼泽`。
-- **工具菜单**：`轻晃微风`、`划风笔刷`、`展陈缓游`、`玻璃壁` 开关、`微距景深` 开关、`画质 · 高清/流畅` 切换，以及声音开关。
-- **快捷键**：按 `H` 键隐藏/恢复 UI 进入纯享观景模式。
+<img src="./docs/preview.png" alt="Microcosm · 微界 3D 玻璃生态箱预览" width="100%" />
+
+</div>
+
+---
+
+## 画面与生态特性
+
+**Microcosm（微界）** 将微缩山水、光学水体、大气天象与可交互生灵封入一方黄铜镶边超白玻璃箱内，在浏览器中实时呈现 24 小时昼夜光影与春夏秋冬四季演变：
+
+| 模块 | 核心表现 | 对应源码 |
+| --- | --- | --- |
+| **双通道光学水体** | 瀑布飞沫与阶梯溪流（含水面漫流与涉石白沫）、湖泊实时折射/平面反射、玻璃剖面水层、冬季冰面与冰锥、物理波纹扩散 | [`src/scene/water.js`](./src/scene/water.js) |
+| **体积云与昼夜天象** | Raymarched 体积云层、太阳/月亮轨迹与星空、丁达尔体积光束（God Rays）、晴雨雷暴与薄雾天气、书桌与展厅双环境光 | [`src/scene/clouds.js`](./src/scene/clouds.js) · [`atmosphere.js`](./src/scene/atmosphere.js) · [`celestial.js`](./src/scene/celestial.js) · [`sunbeams.js`](./src/scene/sunbeams.js) |
+| **微缩地貌与超白玻璃** | Triplanar 映射花岗岩山崖、4 层 Sobel 法线地质剖面（腐殖土/黏壤/卵石/基岩）、单面菲涅尔超白玻璃缸壁、雨雾凝结响应 | [`src/scene/terrain.js`](./src/scene/terrain.js) · [`terrariumTank.js`](./src/scene/terrariumTank.js) · [`assetLoader.js`](./src/assets/assetLoader.js) |
+| **自由生灵与四季植被** | 四季叶色渐变与落樱/红枫/积雪响应、木屋暖灯与烟囱炊烟、码头灯笼与划桨小木船、S 形游动与抢食锦鲤、自主栖息巡航飞鸟、萤火虫/蝴蝶/青蛙/游鸭/麋鹿 | [`src/scene/flora.js`](./src/scene/flora.js) · [`fauna.js`](./src/scene/fauna.js) · [`cabin.js`](./src/scene/cabin.js) |
+| **同心双环时间四季盘** | 右下角同心圆盘：内环调控 0–24 小时昼夜循环，外环连续切换春夏秋冬四季轮回，中心按键一键播放/暂停 | [`src/ui/controls.js`](./src/ui/controls.js) |
+| **空间程序声景** | 基于 Web Audio API 实时合成流水、风声、雨雷与鸟鸣虫吟，并随相机距离、时间与玻璃壁状态动态变化 | [`src/audio/soundscape.js`](./src/audio/soundscape.js) |
+
+---
+
+## 交互探索指南
 
 ### 3D 场景直接交互
-- **点击太阳 / 月亮**：触发昼夜光影聚焦或星月呼应。
-- **点击云朵**：在局部降下阵雨。
-- **点击瀑布 / 冬季冰锥**：切换瀑布流速，或在冬季击碎冰锥落水。
-- **点击木屋 / 烟囱**：开关木屋暖光灯火，或从烟囱吹出烟圈。
-- **点击码头 / 小船**：轻晃小木船、抛洒鱼食吸引锦鲤，并惊起栖息在码头的小鸟。
-- **单击 / 双击湖面**：单击激起水波与锦鲤游动；双击投入漂浮鱼食颗粒。
-- **点击沼泽**：冒出气泡、唤醒萤火虫并让青蛙跳跃。
-- **点击草地地面**：白天绽放野花，夜晚点亮微光蘑菇。
-- **划风笔刷**：开启工具栏 `划风笔刷` 或按住 `Shift` + 拖动鼠标，吹动植被、落叶与云雾。
 
-## 🚀 快速开始
+| 交互对象 | 操作方式 | 场景反馈 |
+| --- | --- | --- |
+| **太阳 / 月亮** | 单击 | 触发昼夜光影聚焦或星月呼应 |
+| **云朵** | 单击 | 触发云朵回弹并在局部降下阵雨 |
+| **瀑布 / 冰锥** | 单击 | 常温下切换瀑布流速；冬季击碎冰锥落水溅起涟漪 |
+| **木屋 / 烟囱** | 单击 | 开关木屋暖光灯火，或从烟囱吹出上升烟圈 |
+| **码头 / 小木船** | 单击 | 轻晃小船、抛洒鱼食吸引锦鲤，并惊起码头栖息的飞鸟 |
+| **湖面** | 单击 / 双击 | 单击激起扩散水波与惊散锦鲤；双击投入漂浮鱼食颗粒 |
+| **沼泽** | 单击 | 冒出沼泽气泡、唤醒萤火虫并让青蛙跳跃 |
+| **草地地面** | 单击 | 白天绽放野花，夜晚点亮微光蘑菇 |
+| **划风笔刷** | 工具栏开启或 `Shift` + 拖动 | 吹动草坪、飘落花叶与生态箱内微风 |
+
+### 界面控制与快捷键
+
+| 控制项 | 位置 | 说明 |
+| --- | --- | --- |
+| **时间与四季轮回盘** | 右下角 | 拖动内环调节时间（0–24h），拖动外环切换四季（春 / 夏 / 秋 / 冬），点击中心按钮开启/暂停自动轮回 |
+| **天气菜单** | 右下角工具栏 | 切换 `晴朗`、`细雨/飘雪`、`雷雨/暴雪`、`薄雾`（冬季自动转为降雪） |
+| **镜头预设** | 右上角相机图标 | 快速切换 `全景 · 书桌生态`、`特写 · 群峰飞瀑`、`特写 · 林间小屋`、`特写 · 幽静沼泽` |
+| **环境与画质工具** | 右下角滑块图标 | `轻晃微风`、`划风笔刷`、`展陈缓游`、`玻璃壁` 开关、`微距景深` 开关、`画质 · 流畅/高清` 切换 |
+| **纯享观景模式** | 右上角眼睛图标 / `H` 键 | 隐藏或恢复全部 HUD 界面，沉浸式观赏生态箱 |
+
+---
+
+## 渲染管线与性能优化
+
+为保证普通笔记本与集成显卡设备也能流畅浏览，项目在渲染管线与几何管理上做了以下针对性优化：
+
+- **几何轻量化与合批**：以程序化雕刻花岗岩（320 面）配合 `InstancedMesh` 合批渲染山岩、溪石与岸石，以轻量管状树皮模型替代高面数沼泽枯木扫描，并复用野花/蘑菇几何体与材质，移除湖底卵石、蕨类、苔藓和芦苇的冗余阴影投射。
+- **GPU 驱动植被动画**：落叶冠层与松枝摆动通过 `onBeforeCompile` 注入顶点着色器计算，消除每帧 CPU 端两千余实例矩阵重算；仅在季节权重或积雪变化时按需更新实例颜色。
+- **双画质预设切换**：默认以 **「画质 · 流畅」** 启动（限制 DPR 上限至 1.25、关闭高开销全屏 `GTAOPass`、启用半分辨率 `Bloom`）；在工具菜单切换至 **「画质 · 高清」** 时启用半分辨率 8 采样 `GTAOPass` 与更高反射贴图尺寸，窗口缩放时同步维持半分辨率后期目标。
+- **离屏水体与阴影节流**：折射与反射离屏渲染目标使用 `UnsignedByteType`、并在离屏通道临时隐藏高密度草坪/天气粒子/装饰细节；湖面平面反射隔帧刷新，体积云采用 2 层 `fbm3D` 与 SDF 阴影估算，太阳阴影贴图按需节流刷新。
+
+---
+
+## 本地运行
 
 ### 环境要求
 - Node.js 18+
 - npm
 
-### 安装与运行
+### 安装与启动
+
 ```bash
+git clone https://github.com/923hhh/Microcosm.git
+cd Microcosm
 npm install
 npm run dev
 ```
+
 启动后访问本地开发服务器（默认 `http://localhost:5173/`）。
 
 ### 生产构建与预览
+
 ```bash
 npm run build
 npm run preview
 ```
 
-## 📁 项目结构
+仓库已配置 [GitHub Actions 自动部署流程](./.github/workflows/deploy.yml)，推送至 `main` 分支后会自动构建 `./dist` 并同步发布到 `gh-pages` 分支。
+
+---
+
+## 项目结构
+
+<details>
+<summary>点击展开完整目录树</summary>
 
 ```text
 micro-terrarium/
+├── .github/workflows/
+│   └── deploy.yml                 # GitHub Pages 自动构建与发布工作流
+├── docs/
+│   └── preview.png                # README 展示预览图
 ├── index.html
 ├── package.json
 ├── vite.config.js
 ├── scripts/
-│   └── fetch-assets.mjs           # Poly Haven 资源拉取脚本
-├── public/assets/                 # 3D 模型与 PBR 贴图资源（CC0）
+│   └── fetch-assets.mjs           # Poly Haven CC0 资源拉取脚本
+├── public/
+│   ├── .nojekyll
+│   └── assets/                    # 3D 模型、HDRI 与 PBR 贴图资源（CC0）
 └── src/
-    ├── main.js                    # 渲染管线、后期效果与主循环
-    ├── assets/assetLoader.js      # GLTF/贴图资源加载器
-    ├── audio/soundscape.js        # 程序化空间环境音景
+    ├── main.js                    # 渲染管线、后期通道、画质控制与主循环
+    ├── assets/assetLoader.js      # GLTF/HDRI/贴图加载与雕刻岩石几何生成
+    ├── audio/soundscape.js        # Web Audio 空间化自然声景
     ├── interaction/interactor.js  # 射线拾取与物理交互响应
-    ├── scene/                     # 生态箱各子系统（地形、水体、云雾、动植物等）
+    ├── scene/                     # 生态箱子系统（地形、水体、云雾、天象、建筑、动植物等）
     ├── styles/main.css            # 界面样式
     ├── textures/proceduralTextures.js
-    └── ui/controls.js             # 双环时间四季盘与控制面板
+    └── ui/controls.js             # 同心时间四季盘与工具控制面板
 ```
 
-## 🙏 资源致谢
+</details>
 
-本项目使用的部分 3D 模型与 PBR 材质贴图来自 [Poly Haven](https://polyhaven.com/)，遵循 **CC0 1.0 Universal** 公共领域许可协议。
+---
+
+## 资源致谢
+
+本项目使用的部分 3D 模型、HDRI 环境光照与 PBR 材质贴图来自 [Poly Haven](https://polyhaven.com/)，遵循 **CC0 1.0 Universal** 公共领域许可协议。
