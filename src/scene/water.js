@@ -379,54 +379,64 @@ const WATERFALL_LIQUID_FRAGMENT = `
 
   void main() {
     float spd = uFlowSpeed * (1.0 - uFreeze * 0.78);
-    // Eroded organic side boundaries so waterfall & stream never look like straight conveyor ribbons
-    float edgeWiggle = (noise(vec2(vUv.x * 5.5, vUv.y * 6.0 + uTime * 2.2 * spd)) - 0.5) * 0.14;
-    float sideCoord = clamp(vUv.x + edgeWiggle, 0.0, 1.0);
-    float sideFade = smoothstep(0.02, 0.24, sideCoord) * smoothstep(0.98, 0.76, sideCoord);
+    float fallT = 1.0 - vUv.y;
+    // Organic irregular side erosion & droplet breakup so waterfall & stream never look like straight strips
+    float edgeBreak = (noise(vec2(vUv.x * 6.5, vUv.y * 7.5 + uTime * (2.6 + fallT * 1.4) * spd)) - 0.5) * mix(0.18, 0.28, uIsDrop);
+    float sideCoord = clamp(vUv.x + edgeBreak, 0.0, 1.0);
+    float sideFade = smoothstep(0.03, mix(0.24, 0.30, uIsDrop), sideCoord)
+                   * smoothstep(0.97, mix(0.76, 0.70, uIsDrop), sideCoord);
     float topFeather = mix(
-      smoothstep(1.0, 0.92, vUv.y),
-      smoothstep(0.98, 0.76, vUv.y + (noise(vec2(vUv.x * 12.0, uTime * 1.4)) - 0.5) * 0.14),
+      smoothstep(1.0, 0.90, vUv.y),
+      smoothstep(0.99, 0.80, vUv.y + (noise(vec2(vUv.x * 14.0, uTime * 1.6)) - 0.5) * 0.14),
       uIsDrop
     );
-    float bottomFeather = mix(smoothstep(0.0, 0.24, vUv.y), smoothstep(0.0, 0.08, vUv.y), uIsDrop);
+    float bottomFeather = mix(smoothstep(0.0, 0.22, vUv.y), smoothstep(0.0, 0.06, vUv.y), uIsDrop);
     float mask = sideFade * topFeather * bottomFeather;
     if (mask < 0.02) discard;
 
-    vec2 rUv1 = vec2(vUv.x * 2.6, vUv.y * 5.5 + uTime * 1.45 * spd);
-    vec2 rUv2 = vec2(vUv.x * 4.4 + 0.37, vUv.y * 9.0 + uTime * 2.25 * spd);
+    // Gravitational acceleration along vertical drop: stretches and speeds ripples downward
+    float accel = mix(1.0, 1.0 + fallT * 1.25, uIsDrop);
+    vec2 rUv1 = vec2(vUv.x * 2.8, vUv.y * mix(5.5, 4.2, uIsDrop) + uTime * 1.65 * accel * spd);
+    vec2 rUv2 = vec2(vUv.x * 5.2 + 0.37, vUv.y * mix(9.0, 7.2, uIsDrop) + uTime * 2.55 * accel * spd);
     vec3 tn1 = texture2D(uNormalMap, rUv1).xyz * 2.0 - 1.0;
     vec3 tn2 = texture2D(uNormalMap, rUv2).xyz * 2.0 - 1.0;
-    vec2 flowGrad = (tn1.xy * 0.60 + tn2.xy * 0.40) * (0.48 - uFreeze * 0.32);
+    vec2 flowGrad = (tn1.xy * 0.58 + tn2.xy * 0.42) * (0.54 - uFreeze * 0.36);
 
-    vec3 N = normalize(vNormalW + vec3(flowGrad.x * 0.45, flowGrad.y * 0.26, flowGrad.x * 0.22));
+    vec3 N = normalize(vNormalW + vec3(flowGrad.x * 0.52, flowGrad.y * 0.30, flowGrad.x * 0.28));
     vec3 V = normalize(cameraPosition - vWorldPos);
     float NdotV = clamp(dot(N, V), 0.05, 1.0);
 
     // Crystal-clear refraction of rocky gorge & streambed pebbles directly underneath
     vec2 screenUv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
-    vec2 refrUv = clamp(screenUv + flowGrad * mix(0.018, 0.024, uIsDrop) * mask, vec2(0.003), vec2(0.997));
+    vec2 refrUv = clamp(screenUv + flowGrad * mix(0.020, 0.028, uIsDrop) * mask, vec2(0.003), vec2(0.997));
     vec3 behindCol = texture2D(tRefraction, refrUv).rgb;
 
-    float channelDepth = sin(sideCoord * 3.14159) * mix(0.16, 0.22, uIsDrop);
-    vec3 trans = exp(-vec3(2.6, 0.82, 0.55) * channelDepth * 1.8);
-    vec3 scatterDay = vec3(0.06, 0.28, 0.34) * mix(vec3(1.0), uSunColor, 0.25);
+    float channelDepth = sin(sideCoord * 3.14159) * mix(0.18, 0.24, uIsDrop);
+    vec3 trans = exp(-vec3(2.7, 0.85, 0.56) * channelDepth * 1.85);
+    vec3 scatterDay = vec3(0.06, 0.29, 0.35) * mix(vec3(1.0), uSunColor, 0.25);
     vec3 scatterNight = vec3(0.012, 0.044, 0.066);
     vec3 scatterCol = mix(scatterNight, scatterDay, uDayFactor);
     vec3 waterCol = behindCol * trans + scatterCol * (1.0 - trans);
 
     float foamAmt = 0.0;
-    float bubbleNoise = noise(vec2(vWorldPos.x * 32.0, vWorldPos.z * 32.0 - uTime * 3.6 * spd)) * 0.6
-                      + noise(vec2(vWorldPos.x * 54.0 + 4.1, vWorldPos.z * 54.0 - uTime * 5.2 * spd)) * 0.4;
+    float bubbleNoise = noise(vec2(vWorldPos.x * 32.0, vWorldPos.z * 32.0 - uTime * 3.8 * spd)) * 0.6
+                      + noise(vec2(vWorldPos.x * 54.0 + 4.1, vWorldPos.z * 54.0 - uTime * 5.4 * spd)) * 0.4;
 
     if (uIsDrop > 0.5) {
-      // Silky domain-warped vertical cascade strands widening near cliff impact
-      float warp = noise(vec2(vUv.x * 6.0, vUv.y * 4.0 + uTime * 1.8 * spd)) * 0.35;
-      float f1 = noise(vec2(vUv.x * 16.0 + warp, vUv.y * 5.0 + uTime * 4.8 * spd));
-      float f2 = noise(vec2(vUv.x * 34.0 - warp, vUv.y * 10.0 + uTime * 7.4 * spd));
-      float baseMist = smoothstep(0.32, 0.0, vUv.y) * 0.26;
-      foamAmt = smoothstep(0.46, 0.84, f1 * 0.58 + f2 * 0.42 + baseMist) * 0.64;
+      // Clear glassy crest transitioning into aerated, gravity-stretched curtains & frothy plunge cushion
+      float warp = noise(vec2(vUv.x * 7.5, vUv.y * 4.5 + uTime * 2.4 * spd)) * 0.45;
+      float strand1 = noise(vec2(vUv.x * 18.0 + warp, vUv.y * 3.6 + uTime * 5.4 * accel * spd));
+      float strand2 = noise(vec2(vUv.x * 36.0 - warp * 1.2, vUv.y * 7.5 + uTime * 8.2 * accel * spd));
+      float droplets = noise(vec2(vUv.x * 58.0 + warp, vUv.y * 16.0 + uTime * 11.0 * spd));
+      float aeration = smoothstep(0.08, 0.85, fallT);
+      float midBounce = exp(-pow((vUv.y - 0.46) / 0.11, 2.0)) * 0.34;
+      float plungeBoil = smoothstep(0.32, 0.0, vUv.y) * 0.68;
+      float combined = strand1 * 0.50 + strand2 * 0.34 + droplets * 0.16;
+      foamAmt = smoothstep(0.42, 0.80, combined * (0.45 + 0.65 * aeration) + midBounce + plungeBoil) * 0.84;
+      // Modulate alpha with lacy curtain breakup so water splits into natural rivulets
+      mask *= clamp(0.42 + combined * 0.78 + plungeBoil * 0.5, 0.0, 1.0);
     } else {
-      // Sloped mountain stream: bow waves & turbulent V-wakes around 4 mid-stream boulders
+      // Sloped mountain stream: stepped whitewater riffles + bow waves & turbulent V-wakes around 4 boulders
       vec2 flowDir = normalize(vec2(0.28, 1.0));
       vec2 crossDir = vec2(-flowDir.y, flowDir.x);
       float rockWake = 0.0;
@@ -435,30 +445,32 @@ const WATERFALL_LIQUID_FRAGMENT = `
         vec2 rel = vWorldPos.xz - rk.xy;
         float along = dot(rel, flowDir);
         float across = abs(dot(rel, crossDir));
-        float bow = exp(-pow((along + rk.z * 0.55) / 0.055, 2.0)) * exp(-pow(across / (rk.z * 0.95), 2.0));
-        float vWidth = rk.z * (0.65 + max(0.0, along) * 1.45);
-        float tail = smoothstep(-0.02, 0.03, along) * exp(-max(0.0, along) * 9.5) * exp(-pow(across / max(vWidth, 0.04), 2.0));
-        rockWake = max(rockWake, (bow * 0.72 + tail * 0.85) * smoothstep(0.22, 0.75, bubbleNoise));
+        float bow = exp(-pow((along + rk.z * 0.55) / 0.055, 2.0)) * exp(-pow(across / (rk.z * 1.05), 2.0));
+        float vWidth = rk.z * (0.68 + max(0.0, along) * 1.55);
+        float tail = smoothstep(-0.02, 0.03, along) * exp(-max(0.0, along) * 8.2) * exp(-pow(across / max(vWidth, 0.045), 2.0));
+        rockWake = max(rockWake, (bow * 0.78 + tail * 0.92) * smoothstep(0.18, 0.72, bubbleNoise));
       }
 
-      // Delicate lacy bank foam + slight turbulent steps (clear center channel!)
-      float edgeBand = 1.0 - smoothstep(0.08, 0.34, abs(sideCoord - 0.5) * 2.0);
-      float edgeFoam = edgeBand * smoothstep(0.52, 0.84, bubbleNoise) * 0.48;
-      float topPlunge = smoothstep(0.86, 1.0, vUv.y) * smoothstep(0.30, 0.78, bubbleNoise) * 0.65;
-      foamAmt = clamp(rockWake * 0.78 + edgeFoam + topPlunge, 0.0, 0.82);
+      // Stepped cascade riffles across natural incline + braided flow threads
+      float riffleWave = 0.5 + 0.5 * sin(vUv.y * 22.0 + uTime * 3.2 * spd + (bubbleNoise - 0.5) * 4.5);
+      float riffleFoam = smoothstep(0.68, 0.96, riffleWave) * smoothstep(0.32, 0.76, bubbleNoise) * 0.36;
+      float edgeBand = 1.0 - smoothstep(0.08, 0.36, abs(sideCoord - 0.5) * 2.0);
+      float edgeFoam = edgeBand * smoothstep(0.46, 0.82, bubbleNoise) * 0.52;
+      float topPlunge = smoothstep(0.76, 1.0, vUv.y) * smoothstep(0.22, 0.72, bubbleNoise) * 0.85;
+      foamAmt = clamp(rockWake * 0.82 + riffleFoam + edgeFoam + topPlunge, 0.0, 0.88);
     }
 
-    vec3 foamCol = vec3(0.88, 0.95, 0.98) * mix(0.28, 0.96, uDayFactor) * mix(vec3(1.0), uSunColor, 0.22);
+    vec3 foamCol = vec3(0.90, 0.96, 0.99) * mix(0.28, 0.98, uDayFactor) * mix(vec3(1.0), uSunColor, 0.20);
     waterCol = mix(waterCol, foamCol, foamAmt * (1.0 - uFreeze * 0.65));
 
     // Fresnel + Sun/Moon rushing glints
-    float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 4.5);
-    waterCol += vec3(0.20, 0.32, 0.38) * fresnel * uDayFactor * 0.40;
+    float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 4.2);
+    waterCol += vec3(0.22, 0.34, 0.40) * fresnel * uDayFactor * 0.44;
 
     vec3 Hs = normalize(V + normalize(uSunDir));
-    waterCol += uSunColor * pow(max(dot(N, Hs), 0.0), 160.0) * 1.25 * uDayFactor;
+    waterCol += uSunColor * pow(max(dot(N, Hs), 0.0), 140.0) * 1.45 * uDayFactor;
     vec3 Hm = normalize(V + normalize(uMoonDir));
-    waterCol += vec3(0.75, 0.88, 1.08) * pow(max(dot(N, Hm), 0.0), 120.0) * 0.45 * (1.0 - uDayFactor);
+    waterCol += vec3(0.75, 0.88, 1.08) * pow(max(dot(N, Hm), 0.0), 120.0) * 0.48 * (1.0 - uDayFactor);
 
     // Glacial frozen cascade
     if (uFreeze > 0.01) {
@@ -466,7 +478,7 @@ const WATERFALL_LIQUID_FRAGMENT = `
       waterCol = mix(waterCol, iceCol, uFreeze * (0.58 + 0.24 * bubbleNoise));
     }
 
-    gl_FragColor = vec4(waterCol, mask);
+    gl_FragColor = vec4(waterCol, clamp(mask, 0.0, 0.96));
   }
 `;
 
@@ -508,22 +520,57 @@ const WATERFALL_SPRAY_FRAGMENT_SHADER = `
 
   void main() {
     float speed = uFlowSpeed * (1.0 - uFreeze * 0.72);
-    float fil1 = noise(vec2(vUv.x * 22.0, vUv.y * 6.5 + uTime * 4.8 * speed));
-    float fil2 = noise(vec2(vUv.x * 46.0 + 7.3, vUv.y * 13.0 + uTime * 7.2 * speed));
+    float fallT = 1.0 - vUv.y;
+    float accel = mix(1.0, 1.0 + fallT * 1.15, uIsDrop);
+    float warp = (noise(vec2(vUv.x * 8.0, vUv.y * 5.0 + uTime * 2.2 * speed)) - 0.5) * 0.35;
+    float fil1 = noise(vec2(vUv.x * 20.0 + warp, vUv.y * 4.5 + uTime * 5.6 * accel * speed));
+    float fil2 = noise(vec2(vUv.x * 44.0 - warp, vUv.y * 10.5 + uTime * 8.4 * accel * speed));
     float streaks = fil1 * 0.56 + fil2 * 0.44;
 
-    float edgeFade = smoothstep(0.04, 0.26, vUv.x) * smoothstep(0.96, 0.74, vUv.x);
-    float topFeather = mix(smoothstep(1.0, 0.88, vUv.y), smoothstep(1.0, 0.86, vUv.y), uIsDrop);
-    float endFeather = smoothstep(0.02, 0.24, vUv.y);
-    float spray = smoothstep(mix(0.66, 0.58, uIsDrop), 0.90, streaks);
+    float edgeFade = smoothstep(0.04, 0.28, vUv.x + warp * 0.35) * smoothstep(0.96, 0.72, vUv.x + warp * 0.35);
+    float topFeather = mix(smoothstep(1.0, 0.88, vUv.y), smoothstep(1.0, 0.82, vUv.y), uIsDrop);
+    float endFeather = smoothstep(0.02, 0.16, vUv.y);
+    float mistBase = uIsDrop * smoothstep(0.34, 0.0, vUv.y) * 0.42;
+    float spray = smoothstep(mix(0.62, 0.50, uIsDrop), 0.86, streaks + mistBase);
 
-    vec3 foamCol = vec3(0.88, 0.95, 0.98) * mix(0.30, 0.94, uDayFactor);
+    vec3 foamCol = vec3(0.92, 0.97, 1.0) * mix(0.30, 0.98, uDayFactor);
     vec3 iceCol = vec3(0.74, 0.85, 0.92) * mix(0.34, 0.94, uDayFactor);
     vec3 col = mix(foamCol, iceCol, uFreeze * 0.85);
 
-    float alpha = edgeFade * topFeather * endFeather * max(spray * mix(0.30, 0.46, uIsDrop), uFreeze * 0.36 * streaks);
+    float alpha = edgeFade * topFeather * endFeather * max(spray * mix(0.34, 0.58, uIsDrop), uFreeze * 0.36 * streaks);
     if (alpha < 0.02) discard;
     gl_FragColor = vec4(col, alpha);
+  }
+`;
+
+const RAINBOW_VERTEX_SHADER = `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const RAINBOW_FRAGMENT_SHADER = `
+  uniform float uOpacity;
+  uniform float uTime;
+  varying vec2 vUv;
+
+  vec3 spectral(float t) {
+    // Soft natural violet -> blue -> cyan -> green -> yellow -> orange -> red
+    vec3 c = 0.5 + 0.5 * cos(6.28318 * (t * 0.78 + vec3(0.0, 0.33, 0.67)));
+    return pow(clamp(c, 0.0, 1.0), vec3(1.15));
+  }
+
+  void main() {
+    if (uOpacity < 0.005) discard;
+    float arcFade = smoothstep(0.0, 0.24, vUv.x) * smoothstep(1.0, 0.76, vUv.x);
+    float bandFade = smoothstep(0.0, 0.22, vUv.y) * smoothstep(1.0, 0.78, vUv.y);
+    float shimmer = 0.88 + 0.12 * sin(uTime * 1.4 + vUv.x * 6.0);
+    vec3 col = spectral(1.0 - vUv.y);
+    float a = arcFade * bandFade * uOpacity * shimmer;
+    if (a < 0.004) discard;
+    gl_FragColor = vec4(col, a);
   }
 `;
 
@@ -711,9 +758,9 @@ export function createWaterSystem(assets) {
   const rapidsLiquidMat = createFlowMaterial(false, false);
   const rapidsSprayMat = createFlowMaterial(false, true);
 
-  function buildCurveRibbon(curve, widthStart, widthEnd, mat, yLift = 0, renderOrder = 3, hugTerrain = false) {
-    const segY = hugTerrain ? 36 : 28;
-    const segX = hugTerrain ? 12 : 10;
+  function buildCurveRibbon(curve, widthStart, widthEnd, mat, yLift = 0, renderOrder = 3, hugTerrain = false, archDepth = 0) {
+    const segY = hugTerrain ? 32 : 28;
+    const segX = hugTerrain ? 12 : 12;
     const geo = new THREE.BufferGeometry();
     const positions = [];
     const uvs = [];
@@ -725,16 +772,19 @@ export function createWaterSystem(assets) {
       const pt = curve.getPointAt(t);
       const tang = curve.getTangentAt(t);
       const side = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
-      const wScale = THREE.MathUtils.lerp(widthStart, widthEnd, t);
+      const outNormal = new THREE.Vector3().crossVectors(side, tang).normalize();
+      if (outNormal.z < 0 && !hugTerrain) outNormal.negate();
+      const wScale = THREE.MathUtils.lerp(widthStart, widthEnd, Math.pow(t, 0.85));
 
       for (let ix = 0; ix <= segX; ix++) {
         const u = ix / segX;
         const offset = (u - 0.5) * wScale;
-        const vx = pt.x + side.x * offset;
-        const vz = pt.z + side.z * offset;
-        let vy = pt.y + yLift;
+        const arch = archDepth > 0 ? Math.sin(u * Math.PI) * archDepth * (0.55 + 0.45 * Math.sin(t * Math.PI)) : 0;
+        const vx = pt.x + side.x * offset + outNormal.x * arch;
+        const vz = pt.z + side.z * offset + outNormal.z * arch;
+        let vy = pt.y + yLift + outNormal.y * arch;
         if (hugTerrain) {
-          vy = Math.max(getTerrainHeight(vx, vz) + 0.016, pt.y) + yLift;
+          vy = Math.max(getTerrainHeight(vx, vz) + 0.014, pt.y) + yLift;
         }
         positions.push(vx, vy, vz);
         uvs.push(u, v);
@@ -762,51 +812,54 @@ export function createWaterSystem(assets) {
     return m;
   }
 
+  // Main cambered 3D parabolic mountain waterfall with subtle mid-cliff ledge bounce
   const dropCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.20, 2.26, -1.16),
-    new THREE.Vector3(-0.19, 2.20, -1.02),
-    new THREE.Vector3(-0.18, 1.88, -0.88),
-    new THREE.Vector3(-0.18, 1.50, -0.78),
+    new THREE.Vector3(-0.20, 2.28, -1.20),
+    new THREE.Vector3(-0.19, 2.18, -1.03),
+    new THREE.Vector3(-0.18, 1.85, -0.90),
+    new THREE.Vector3(-0.17, 1.48, -0.76),
   ]);
-  const dropLiquidMesh = buildCurveRibbon(dropCurve, 0.18, 0.27, dropLiquidMat, 0.0, 3, false);
-  const dropSprayMesh = buildCurveRibbon(dropCurve, 0.20, 0.30, dropSprayMat, 0.014, 4, false);
+  const dropLiquidMesh = buildCurveRibbon(dropCurve, 0.16, 0.30, dropLiquidMat, 0.0, 3, false, 0.048);
+  const dropSprayMesh = buildCurveRibbon(dropCurve, 0.19, 0.34, dropSprayMat, 0.012, 4, false, 0.068);
   waterfallGroup.add(dropLiquidMesh, dropSprayMesh);
 
-  // Slender secondary branch waterfall hugging the right cliff notch
+  // Slender right veil trickle splitting over granite notch
   const sideDropCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-0.04, 2.18, -1.10),
-    new THREE.Vector3(-0.03, 2.12, -0.98),
-    new THREE.Vector3(-0.01, 1.84, -0.86),
-    new THREE.Vector3(0.01, 1.48, -0.76),
+    new THREE.Vector3(-0.02, 2.10, -0.97),
+    new THREE.Vector3(0.00, 1.82, -0.86),
+    new THREE.Vector3(0.02, 1.47, -0.74),
   ]);
-  const sideDropLiquidMesh = buildCurveRibbon(sideDropCurve, 0.05, 0.09, dropLiquidMat, 0.004, 3, false);
-  const sideDropSprayMesh = buildCurveRibbon(sideDropCurve, 0.06, 0.11, dropSprayMat, 0.016, 4, false);
+  const sideDropLiquidMesh = buildCurveRibbon(sideDropCurve, 0.045, 0.10, dropLiquidMat, 0.002, 3, false, 0.022);
+  const sideDropSprayMesh = buildCurveRibbon(sideDropCurve, 0.06, 0.12, dropSprayMat, 0.014, 4, false, 0.032);
   waterfallGroup.add(sideDropLiquidMesh, sideDropSprayMesh);
 
-  // Crest boulders framing top waterfall cleft + shoreline boulders (single instanced draw call)
+  // Delicate left cliff mist-thread framing main drop
+  const leftDropCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.31, 2.12, -1.08),
+    new THREE.Vector3(-0.32, 2.04, -0.96),
+    new THREE.Vector3(-0.31, 1.78, -0.86),
+    new THREE.Vector3(-0.29, 1.48, -0.76),
+  ]);
+  const leftDropLiquidMesh = buildCurveRibbon(leftDropCurve, 0.038, 0.085, dropLiquidMat, 0.002, 3, false, 0.018);
+  waterfallGroup.add(leftDropLiquidMesh);
+
+  // Curated flanking cleft & shoreline stones (decluttered from 15 -> 7; removed lid rock over waterfall lip)
   const dryRockSpecs = [
-    [-0.31, -1.08, 0.28, 0.5, 0.06],
-    [0.05, -1.05, 0.24, 1.9, 0.05],
-    [-0.17, -1.16, 0.22, 1.2, 0.12],
-    [-2.85, 0.85, 0.34, 0.3, 0],
-    [-2.58, 1.85, 0.26, 1.2, 0],
-    [-1.42, 1.98, 0.22, 2.1, 0],
-    [-0.62, -0.75, 0.32, 0.7, 0],
-    [0.26, -0.68, 0.30, 1.8, 0],
-    [-0.44, 0.18, 0.22, 2.6, 0],
-    [0.42, 0.12, 0.24, 0.4, 0],
-    [0.82, 0.76, 0.25, 1.5, 0],
-    [2.32, 1.38, 0.28, 2.2, 0],
-    [2.85, 1.82, 0.24, 0.9, 0],
-    [1.82, -0.18, 0.26, 1.9, 0],
-    [-1.08, -0.15, 0.24, 3.0, 0],
+    [-0.38, -1.06, 0.18, 0.5, -0.02],
+    [0.07, -1.02, 0.17, 1.9, -0.02],
+    [-2.78, 1.72, 0.22, 1.2, 0],
+    [-0.56, -0.68, 0.24, 0.7, 0],
+    [0.34, -0.58, 0.22, 1.8, 0],
+    [2.32, 1.38, 0.24, 2.2, 0],
+    [1.82, -0.16, 0.22, 1.9, 0],
   ];
   const dryRockMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     normalMap: assets.pbr.cliffSide.normalMap,
     normalScale: new THREE.Vector2(1.35, 1.35),
     roughnessMap: assets.pbr.cliffSide.roughnessMap,
-    color: '#606462',
+    color: '#5b5a56',
     roughness: 0.87,
     metalness: 0.03,
   });
@@ -816,7 +869,7 @@ export function createWaterSystem(assets) {
   const rDummy = new THREE.Object3D();
   for (let i = 0; i < dryRockSpecs.length; i++) {
     const [bx, bz, th, ry, lift] = dryRockSpecs[i];
-    const baseY = i < 3 ? Math.max(getTerrainHeight(bx, bz), 2.18) - th * 0.34 + lift : getTerrainHeight(bx, bz) - th * 0.36;
+    const baseY = i < 2 ? Math.max(getTerrainHeight(bx, bz), 2.08) - th * 0.45 + lift : getTerrainHeight(bx, bz) - th * 0.40;
     rDummy.position.set(bx, baseY, bz);
     rDummy.rotation.set(0, ry, 0);
     rDummy.scale.setScalar(th);
@@ -893,32 +946,93 @@ export function createWaterSystem(assets) {
   waterfallGroup.add(icicleGroup);
   group.add(waterfallGroup);
 
-  // 6. Fine Waterfall & Plunge-Pool Splash Mist Sprites
-  const splashCount = 48;
+  // 6. Fine Waterfall Ballistic Splash Droplets + Billowing Plunge Mist Plumes + Sun-Mist Rainbow
+  const splashCount = 72;
   const splashGeo = new THREE.BufferGeometry();
   const splashPos = new Float32Array(splashCount * 3);
   const splashData = [];
   for (let i = 0; i < splashCount; i++) {
     splashData.push({
-      tier: i % 2,
+      tier: i % 3, // 0: main plunge ledge, 1: lake entry boil, 2: mid-cliff bounce spray
       age: Math.random(),
-      vx: (Math.random() - 0.5) * 0.38,
-      vy: 0.18 + Math.random() * 0.36,
-      vz: (Math.random() - 0.5) * 0.38,
+      vx: (Math.random() - 0.5) * 0.44,
+      vy: 0.22 + Math.random() * 0.42,
+      vz: 0.08 + (Math.random() - 0.35) * 0.42,
     });
   }
   splashGeo.setAttribute('position', new THREE.BufferAttribute(splashPos, 3));
   const splashMat = new THREE.PointsMaterial({
     map: assets.softGlow,
-    color: '#eef7ff',
-    size: 0.17,
+    color: '#f2f9ff',
+    size: 0.16,
     transparent: true,
-    opacity: 0.32,
+    opacity: 0.44,
     depthWrite: false,
   });
   const splashPoints = new THREE.Points(splashGeo, splashMat);
   splashPoints.renderOrder = 5;
   group.add(splashPoints);
+
+  // Soft billowing plunge-pool mist plumes softening waterfall impact & lake entry
+  const plungePlumes = [];
+  const plumeSpecs = [
+    [-0.17, 1.50, -0.74, 0.56, 0.34, 0.0],
+    [-0.08, 1.56, -0.68, 0.48, 0.30, 1.6],
+    [-0.26, 1.54, -0.72, 0.42, 0.28, 3.1],
+    [0.28, WATER_LEVEL + 0.06, 1.04, 0.54, 0.26, 2.2],
+    [0.36, WATER_LEVEL + 0.08, 1.10, 0.44, 0.22, 4.4],
+  ];
+  for (const [px, py, pz, sx, sy, ph] of plumeSpecs) {
+    const sp = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: assets.softGlow,
+        color: '#eef7ff',
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+      })
+    );
+    sp.position.set(px, py, pz);
+    sp.scale.set(sx, sy, 1);
+    sp.renderOrder = 5;
+    sp.userData = { bx: px, by: py, bz: pz, sx, sy, phase: ph, skipGTAO: true };
+    group.add(sp);
+    plungePlumes.push(sp);
+  }
+
+  // Delicate sun-mist rainbow arc shimmering over the waterfall plunge pool on sunny days
+  const rainbowUniforms = {
+    uOpacity: { value: 0.0 },
+    uTime: { value: 0.0 },
+  };
+  const rainbowGeo = new THREE.RingGeometry(0.32, 0.44, 28, 1, Math.PI * 0.08, Math.PI * 0.84);
+  const rPos = rainbowGeo.attributes.position;
+  const rUv = rainbowGeo.attributes.uv;
+  for (let i = 0; i < rPos.count; i++) {
+    const rx = rPos.getX(i);
+    const ry = rPos.getY(i);
+    const rad = Math.hypot(rx, ry);
+    const ang = Math.atan2(ry, rx);
+    const u = THREE.MathUtils.clamp((ang - Math.PI * 0.08) / (Math.PI * 0.84), 0, 1);
+    const v = THREE.MathUtils.clamp((rad - 0.32) / 0.12, 0, 1);
+    rUv.setXY(i, u, v);
+  }
+  const rainbowMat = new THREE.ShaderMaterial({
+    vertexShader: RAINBOW_VERTEX_SHADER,
+    fragmentShader: RAINBOW_FRAGMENT_SHADER,
+    uniforms: rainbowUniforms,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  const rainbowMesh = new THREE.Mesh(rainbowGeo, rainbowMat);
+  rainbowMesh.position.set(-0.14, 1.48, -0.64);
+  rainbowMesh.rotation.set(-0.10, 0.24, 0.04);
+  rainbowMesh.renderOrder = 6;
+  rainbowMesh.userData.skipGTAO = true;
+  group.add(rainbowMesh);
+  let rainbowBoost = 0;
 
   // 7. Right Swamp Cove Bubbles
   const bubbleCount = 12;
@@ -957,9 +1071,12 @@ export function createWaterSystem(assets) {
     dropSprayMesh,
     sideDropLiquidMesh,
     sideDropSprayMesh,
+    leftDropLiquidMesh,
     rapidsLiquidMesh,
     rapidsSprayMesh,
     splashPoints,
+    rainbowMesh,
+    ...plungePlumes,
   ];
 
   // Offscreen planar mirror reflection math state
@@ -979,13 +1096,16 @@ export function createWaterSystem(assets) {
   const clipBias = 0.005;
   let rtScale = 0.5;
   let skipCloudsInReflection = true;
+  let reflInterval = 2;
   let reflFrameCounter = 0;
 
   function setQuality(mode) {
     const isHigh = mode === 'high';
-    rtScale = isHigh ? 0.65 : 0.5;
+    const isLow = mode === 'low';
+    rtScale = isHigh ? 0.65 : isLow ? 0.35 : 0.5;
     skipCloudsInReflection = !isHigh;
-    const reflDim = isHigh ? 384 : 256;
+    reflInterval = isLow ? 3 : 2;
+    const reflDim = isHigh ? 384 : isLow ? 128 : 256;
     if (reflectionRT.width !== reflDim) {
       reflectionRT.setSize(reflDim, reflDim);
     }
@@ -1042,8 +1162,8 @@ export function createWaterSystem(assets) {
       renderer.clear();
       renderer.render(scene, camera);
 
-      // Throttle Planar Mirror Reflection pass to even frames to cut GPU offscreen load in half
-      const shouldRenderReflection = (reflFrameCounter++ % 2) === 0;
+      // Throttle Planar Mirror Reflection pass based on quality tier
+      const shouldRenderReflection = (reflFrameCounter++ % reflInterval) === 0;
       if (shouldRenderReflection) {
         if (cloudsGroup) {
           cloudsGroup.visible = skipCloudsInReflection ? false : prevCloudsVis;
@@ -1208,24 +1328,49 @@ export function createWaterSystem(assets) {
 
     const posAttr = splashGeo.attributes.position;
     const flowScale = sharedUniforms.uFlowSpeed.value * (1 - freezeAmount * 0.7);
-    splashMat.opacity = 0.34 * (1 - freezeAmount * 0.65) * Math.min(1.2, sharedUniforms.uFlowSpeed.value);
+    splashMat.opacity = 0.46 * (1 - freezeAmount * 0.65) * Math.min(1.25, sharedUniforms.uFlowSpeed.value);
     for (let i = 0; i < splashCount; i++) {
       const d = splashData[i];
-      d.age += dt * (0.9 + flowScale * 0.55);
+      d.age += dt * (0.95 + flowScale * 0.58);
       if (d.age > 1) d.age -= 1;
 
-      const ox = d.tier === 0 ? -0.18 : 0.32;
-      const oy = d.tier === 0 ? 1.50 : WATER_LEVEL + 0.02;
-      const oz = d.tier === 0 ? -0.76 : 1.02;
+      const ox = d.tier === 0 ? -0.17 : d.tier === 1 ? 0.30 : -0.18;
+      const oy = d.tier === 0 ? 1.49 : d.tier === 1 ? WATER_LEVEL + 0.02 : 1.84;
+      const oz = d.tier === 0 ? -0.75 : d.tier === 1 ? 1.03 : -0.88;
+      const spread = d.tier === 2 ? 0.65 : 1.0;
 
       posAttr.setXYZ(
         i,
-        ox + d.vx * d.age * flowScale,
-        oy + d.vy * d.age - 0.48 * d.age * d.age,
-        oz + d.vz * d.age * flowScale
+        ox + d.vx * d.age * flowScale * spread,
+        oy + d.vy * d.age * spread - 0.52 * d.age * d.age,
+        oz + d.vz * d.age * flowScale * spread
       );
     }
     posAttr.needsUpdate = true;
+
+    // Animate billowing plunge mist plumes
+    const mistBaseAlpha = (0.36 * (1 - freezeAmount * 0.72) * (0.45 + 0.55 * dayFactor)) * Math.min(1.3, 0.55 + flowScale * 0.55);
+    for (const sp of plungePlumes) {
+      const ud = sp.userData;
+      const cycle = (elapsed * (0.55 + flowScale * 0.25) + ud.phase) % 1.0;
+      const rise = Math.sin(cycle * Math.PI);
+      sp.position.set(
+        ud.bx + Math.sin(elapsed * 0.9 + ud.phase) * 0.04,
+        ud.by + cycle * 0.14,
+        ud.bz + Math.cos(elapsed * 0.7 + ud.phase) * 0.03
+      );
+      const sc = 0.82 + cycle * 0.36;
+      sp.scale.set(ud.sx * sc, ud.sy * sc, 1);
+      sp.material.opacity = mistBaseAlpha * (0.45 + 0.55 * rise);
+    }
+
+    // Update waterfall sun-mist rainbow visibility (shimmers in sunlight, boosted after rain/high flow)
+    rainbowBoost = Math.max(0, rainbowBoost - dt * 0.12);
+    const sunRainbow = THREE.MathUtils.clamp((dayFactor - 0.48) / 0.45, 0, 1) * (1 - freezeAmount * 0.9);
+    const targetRainbow = sunRainbow * Math.min(0.46, 0.16 + flowScale * 0.10 + rainbowBoost * 0.24);
+    rainbowUniforms.uOpacity.value += (targetRainbow - rainbowUniforms.uOpacity.value) * Math.min(1, dt * 2.0);
+    rainbowUniforms.uTime.value = elapsed;
+    rainbowMesh.visible = rainbowUniforms.uOpacity.value > 0.005;
 
     for (const b of bubbles) {
       b.visible = freezeAmount < 0.55;
@@ -1250,6 +1395,7 @@ export function createWaterSystem(assets) {
     icicleGroup,
     addRipple,
     burstSwampBubbles,
+    boostRainbow: () => { rainbowBoost = 1.0; },
     toggleWaterfallFlow,
     shatterIcicles,
     getWaveSample,

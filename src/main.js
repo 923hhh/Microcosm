@@ -218,13 +218,19 @@ async function init() {
   scene.add(faunaSystem.group);
   scene.add(weatherSystem.group);
 
+  const isMobile =
+    /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (window.innerWidth <= 768 && navigator.maxTouchPoints > 0);
+
   let hour = 10.5;
   let seasonProgress = 0.0;
   let isPlayingTime = false;
   let roomMode = 'studio';
-  let dofEnabled = true;
-  let qualityMode = 'balanced';
+  let dofEnabled = !isMobile;
+  let qualityMode = isMobile ? 'low' : 'balanced';
+  let userPinnedQuality = false;
   let interactor = null;
+  let hud = null;
   let latestAtmo = atmosphere.update(0.016, hour, 0, 0);
   const waterExtraHideList = [
     floraSystem.grassMesh,
@@ -233,12 +239,16 @@ async function init() {
     sunbeamsSystem.group,
   ];
 
-  function setQuality(mode) {
-    qualityMode = mode === 'high' ? 'high' : 'balanced';
+  tiltShiftPass.uniforms.uDofStrength.value = dofEnabled ? 1.0 : 0.0;
+
+  function setQuality(mode, isManual = false) {
+    if (isManual) userPinnedQuality = true;
+    qualityMode = mode === 'high' ? 'high' : mode === 'low' ? 'low' : 'balanced';
     const isHigh = qualityMode === 'high';
+    const isLow = qualityMode === 'low';
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const dpr = Math.min(window.devicePixelRatio, isHigh ? 1.5 : 1.25);
+    const dpr = Math.min(window.devicePixelRatio, isHigh ? 1.5 : isLow ? 1.0 : 1.25);
     const halfW = Math.max(2, Math.floor(w * 0.5));
     const halfH = Math.max(2, Math.floor(h * 0.5));
     renderer.setPixelRatio(dpr);
@@ -250,17 +260,29 @@ async function init() {
       gtaoPass.updateGtaoMaterial({ samples: 8 });
       gtaoPass.updatePdMaterial({ samples: 8 });
     }
-    bloomPass.setSize(halfW, halfH);
+    bloomPass.enabled = !isLow;
+    if (!isLow) bloomPass.setSize(halfW, halfH);
     waterSystem.setQuality(qualityMode);
     waterSystem.resize(w, h, dpr);
     cloudsSystem.setQuality(qualityMode);
     tiltShiftPass.uniforms.uResolution.value.set(Math.max(2, Math.floor(w * dpr)), Math.max(2, Math.floor(h * dpr)));
+    if (hud && hud.syncQualityDisplay) hud.syncQualityDisplay(qualityMode);
     return qualityMode;
   }
   let lastSeasonKey = '';
   let camAnim = null;
   let frameCount = 0;
   let lastShadowHour = -99;
+  let isPaused = false;
+  let isContextLost = false;
+  let rafId = null;
+
+  // Rolling FPS monitor for automatic quality adaptation
+  let fpsWindowFrames = 0;
+  let fpsWindowStart = performance.now();
+  let lowFpsStreak = 0;
+  let highFpsStreak = 0;
+  let highHintShown = false;
 
   controls.autoRotate = false;
   controls.autoRotateSpeed = 0.35;
@@ -274,9 +296,9 @@ async function init() {
     }
   });
 
-  const hud = createControlsHUD({
+  hud = createControlsHUD({
     root: hudRoot,
-    initialState: { hour, seasonProgress, isPlaying: isPlayingTime, qualityMode },
+    initialState: { hour, seasonProgress, isPlaying: isPlayingTime, qualityMode, dofEnabled },
     onTimeChange(nextHour) {
       hour = nextHour;
       cabinSystem.clearManualLightOverride();
@@ -339,7 +361,8 @@ async function init() {
       return dofEnabled;
     },
     onQualityToggle() {
-      return setQuality(qualityMode === 'high' ? 'balanced' : 'high');
+      const next = qualityMode === 'balanced' ? 'high' : qualityMode === 'high' ? 'low' : 'balanced';
+      return setQuality(next, true);
     },
     onSoundToggle() {
       return soundscape.setEnabled(!soundscape.isEnabled());
@@ -423,10 +446,55 @@ async function init() {
     renderer.setSize(w, h);
     composer.setSize(w, h);
     if (qualityMode === 'high') gtaoPass.setSize(halfW, halfH);
-    bloomPass.setSize(halfW, halfH);
+    if (qualityMode !== 'low') bloomPass.setSize(halfW, halfH);
     waterSystem.resize(w, h, renderer.getPixelRatio());
     const dpr = renderer.getPixelRatio();
     tiltShiftPass.uniforms.uResolution.value.set(Math.max(2, Math.floor(w * dpr)), Math.max(2, Math.floor(h * dpr)));
+    fpsWindowFrames = 0;
+    fpsWindowStart = performance.now();
+  });
+
+  // Pause rendering & Web Audio cleanly when tab is hidden; resume without dt spike
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      isPaused = true;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      soundscape.setPaused(true);
+    } else {
+      isPaused = false;
+      clock.getDelta();
+      fpsWindowFrames = 0;
+      fpsWindowStart = performance.now();
+      soundscape.setPaused(false);
+      if (!isContextLost && rafId === null) {
+        rafId = requestAnimationFrame(animate);
+      }
+    }
+  });
+
+  // Graceful WebGL context loss & automatic restoration
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    isContextLost = true;
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    hud.showToast('图形上下文暂时中断，正在尝试恢复…');
+  });
+
+  canvas.addEventListener('webglcontextrestored', () => {
+    isContextLost = false;
+    setQuality(qualityMode);
+    renderer.shadowMap.needsUpdate = true;
+    clock.getDelta();
+    hud.showToast('图形上下文已恢复');
+    if (!isPaused && rafId === null) {
+      rafId = requestAnimationFrame(animate);
+    }
   });
 
   // Fade out loading overlay cleanly
@@ -437,8 +505,48 @@ async function init() {
   const clock = new THREE.Clock();
 
   function animate() {
-    requestAnimationFrame(animate);
+    if (isPaused || isContextLost) {
+      rafId = null;
+      return;
+    }
+    rafId = requestAnimationFrame(animate);
     const dt = Math.min(0.05, clock.getDelta());
+
+    // Lightweight rolling FPS monitor for adaptive quality
+    fpsWindowFrames++;
+    const nowMs = performance.now();
+    const spanMs = nowMs - fpsWindowStart;
+    if (spanMs >= 1600) {
+      const avgFps = (fpsWindowFrames * 1000) / spanMs;
+      fpsWindowFrames = 0;
+      fpsWindowStart = nowMs;
+
+      if (!userPinnedQuality) {
+        if (avgFps < 34) {
+          lowFpsStreak++;
+          highFpsStreak = 0;
+          if (lowFpsStreak >= 2 && qualityMode !== 'low') {
+            const nextTier = qualityMode === 'high' ? 'balanced' : 'low';
+            setQuality(nextTier, false);
+            lowFpsStreak = 0;
+            hud.showToast(
+              nextTier === 'low'
+                ? '帧率偏低，已自动切换至「画质 · 节能」'
+                : '帧率偏低，已自动切换至「画质 · 流畅」'
+            );
+          }
+        } else if (avgFps >= 56 && qualityMode === 'balanced' && !isMobile && !highHintShown) {
+          highFpsStreak++;
+          lowFpsStreak = 0;
+          if (highFpsStreak >= 3) {
+            highHintShown = true;
+            hud.showToast('运行流畅，可在工具栏切换「画质 · 高清」');
+          }
+        } else {
+          lowFpsStreak = 0;
+        }
+      }
+    }
 
     if (isPlayingTime) {
       const dHour = dt * 0.9;
@@ -591,7 +699,7 @@ async function init() {
     composer.render();
   }
 
-  animate();
+  rafId = requestAnimationFrame(animate);
 }
 
 init();

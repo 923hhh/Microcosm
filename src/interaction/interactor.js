@@ -26,6 +26,7 @@ export function createInteractor({
   let lastBrushPoint = null;
   let lastHoverMs = 0;
   let lastWaterBrushMs = 0;
+  let lastTouchLakeMs = 0;
 
   function setPointerNdc(e) {
     const rect = domElement.getBoundingClientRect();
@@ -103,10 +104,11 @@ export function createInteractor({
     lastBrushPoint = null;
     if (controls) controls.enabled = true;
 
-    if (e.button !== 0) return;
+    if (e.button !== 0 && e.pointerType !== 'touch') return;
     const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
-    if (wasBrushing && dist > 6) return;
-    if (dist > 6) return;
+    const tapTolerance = e.pointerType === 'touch' ? 12 : 6;
+    if (wasBrushing && dist > tapTolerance) return;
+    if (dist > tapTolerance) return;
 
     setPointerNdc(e);
 
@@ -121,8 +123,10 @@ export function createInteractor({
       cabinSystem.chimneyRim,
       cabinSystem.cabinGroup,
       cabinSystem.bridgeGroup,
+      floraSystem.fruitInstanced,
+      floraSystem.leafInstanced,
       terrainSystem.mesh,
-    ];
+    ].filter(Boolean);
 
     const hits = raycaster.intersectObjects(targets, true);
     if (!hits.length) return;
@@ -135,9 +139,16 @@ export function createInteractor({
     // 0. Clicked Miniature Sun or Moon
     if (obj.name === 'CelestialOrb' || isDescendant(obj, celestialSystem.group)) {
       celestialSystem.pulse();
-      soundscape.playBloom();
       const isNight = atmo.nightWeight > 0.35;
-      onFeedback(isNight ? '明月微漾，清辉映照林间' : '暖阳轻颤，金辉洒落山谷');
+      if (isNight && celestialSystem.triggerShootingStar) {
+        celestialSystem.triggerShootingStar();
+        soundscape.playChime();
+        onFeedback('星河掠过一道流星，快许个愿吧');
+      } else {
+        soundscape.playBloom();
+        if (waterSystem.boostRainbow) waterSystem.boostRainbow();
+        onFeedback('暖阳轻颤，瀑雾间映出一抹微虹');
+      }
       return;
     }
 
@@ -145,6 +156,7 @@ export function createInteractor({
     if (obj.name === 'TerrariumCloud' || isDescendant(obj, cloudsSystem.group)) {
       cloudsSystem.pulseCloud(obj);
       weatherSystem.triggerCloudShower();
+      if (waterSystem.boostRainbow) waterSystem.boostRainbow();
       soundscape.playSwirl();
       onFeedback('轻触云团，飘落一阵山谷微雨');
       return;
@@ -162,6 +174,7 @@ export function createInteractor({
     // 3. Clicked Waterfall / Rapids
     if (obj.name === 'WaterfallRibbon') {
       const mode = waterSystem.toggleWaterfallFlow();
+      if (waterSystem.boostRainbow) waterSystem.boostRainbow();
       const labels = ['细流涓涓', '常态飞瀑', '奔涌急流'];
       soundscape.playPlop();
       onFeedback(`瀑布水流切换：${labels[mode]}`);
@@ -195,8 +208,32 @@ export function createInteractor({
       return;
     }
 
-    // 7. Clicked Crystal Alpine Lake
+    // 6.5 Clicked Deciduous Tree Canopy or Orchard Fruit -> shake down bouncing fruits!
+    if (obj === floraSystem.fruitInstanced || obj === floraSystem.leafInstanced) {
+      const dropped = floraSystem.shakeTreeAt ? floraSystem.shakeTreeAt(pt, waterSystem) : 0;
+      faunaSystem.disturbBirds();
+      if (dropped > 0) {
+        soundscape.playBloom();
+        onFeedback(`轻晃果树，${dropped} 颗熟果叮咚落入草丛`);
+      } else {
+        soundscape.playSwirl();
+        onFeedback('轻拂花树，阵阵落樱随风飘散');
+      }
+      return;
+    }
+
+    // 7. Clicked Crystal Alpine Lake (touch double-tap feeds koi just like desktop dblclick)
     if (obj === waterSystem.streamMesh) {
+      const now = performance.now();
+      if (e.pointerType === 'touch' && now - lastTouchLakeMs < 360) {
+        lastTouchLakeMs = 0;
+        faunaSystem.feedFishAt(pt.x, pt.z, 5);
+        waterSystem.addRipple(pt.x, pt.z, 0.75);
+        soundscape.playFeed();
+        onFeedback('撒下一把鱼食，锦鲤正聚拢而来');
+        return;
+      }
+      if (e.pointerType === 'touch') lastTouchLakeMs = now;
       waterSystem.addRipple(pt.x, pt.z, 1.25);
       faunaSystem.scatterFish();
       soundscape.playPlop();

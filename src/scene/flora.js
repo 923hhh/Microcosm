@@ -122,6 +122,7 @@ export function createFlora(assets) {
   });
 
   const deciduousSprigs = [];
+  const orchardFruits = [];
   const pineBoughs = [];
 
   function buildMiniatureDeciduous(x, z, scale = 0.56, seed = 1, isCherry = false) {
@@ -172,6 +173,24 @@ export function createFlora(assets) {
           isCherry,
           phase: seededRand(seed + i + c * 2) * Math.PI * 2,
         });
+      }
+
+      // Hang 2-3 glossy orchard fruits / berries along outer canopy of non-cherry trees
+      if (!isCherry) {
+        const fruitPerLimb = seededRand(seed + i * 19) > 0.35 ? 2 : 1;
+        for (let f = 0; f < fruitPerLimb; f++) {
+          const fa = ang + (seededRand(seed + i * 43 + f * 17) - 0.5) * 1.1;
+          const fr = (0.14 + seededRand(seed + i * 53 + f * 23) * 0.14) * scale;
+          const fy = (-0.05 + seededRand(seed + i * 61 + f * 31) * 0.14) * scale;
+          orchardFruits.push({
+            pos: tip
+              .clone()
+              .add(new THREE.Vector3(Math.cos(fa) * fr, fy, Math.sin(fa) * fr))
+              .add(tree.position),
+            scale: (0.017 + seededRand(seed + i * 71 + f * 13) * 0.008) * (scale / 0.58),
+            kind: (seed + i + f) % 3, // 0: crimson apple, 1: golden-blush peach/persimmon, 2: orchard red
+          });
+        }
       }
     }
     group.add(tree);
@@ -323,7 +342,67 @@ export function createFlora(assets) {
     leafInstanced.setMatrixAt(i, dummy.matrix);
   }
   leafInstanced.instanceMatrix.needsUpdate = true;
+  leafInstanced.name = 'DeciduousCanopy';
   group.add(leafInstanced);
+
+  // Glossy seasonal orchard fruits hanging among deciduous canopies (single InstancedMesh)
+  const fruitUniforms = {
+    uTime: { value: 0 },
+    uWind: { value: 1.0 },
+    uFruitScale: { value: 0.88 },
+  };
+  const fruitGeo = new THREE.SphereGeometry(1.0, 9, 7);
+  const fruitMat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    roughness: 0.26,
+    metalness: 0.05,
+  });
+  fruitMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = fruitUniforms.uTime;
+    shader.uniforms.uWind = fruitUniforms.uWind;
+    shader.uniforms.uFruitScale = fruitUniforms.uFruitScale;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        uniform float uWind;
+        uniform float uFruitScale;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        transformed *= uFruitScale;
+        #ifdef USE_INSTANCING
+          vec4 fOrigin = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          float fPhase = fOrigin.x * 3.7 + fOrigin.z * 2.9 + fOrigin.y * 4.3;
+          float fSway = sin(uTime * 1.9 + fPhase) * 0.04 * uWind;
+          transformed.x += fSway * 0.4;
+        #endif`
+      );
+  };
+  const fruitInstanced = new THREE.InstancedMesh(fruitGeo, fruitMat, Math.max(1, orchardFruits.length));
+  fruitInstanced.name = 'OrchardFruits';
+  fruitInstanced.castShadow = false;
+  fruitInstanced.receiveShadow = true;
+  for (let i = 0; i < orchardFruits.length; i++) {
+    const fr = orchardFruits[i];
+    dummy.position.copy(fr.pos);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(fr.scale, fr.scale * 0.92, fr.scale);
+    dummy.updateMatrix();
+    fruitInstanced.setMatrixAt(i, dummy.matrix);
+  }
+  fruitInstanced.instanceMatrix.needsUpdate = true;
+  group.add(fruitInstanced);
+
+  const fallingFruits = [];
+  const fallingFruitGeo = new THREE.SphereGeometry(0.019, 8, 6);
+  const fallingFruitMats = [
+    new THREE.MeshStandardMaterial({ color: '#d93d32', roughness: 0.26, metalness: 0.05 }),
+    new THREE.MeshStandardMaterial({ color: '#ec9234', roughness: 0.28, metalness: 0.04 }),
+    new THREE.MeshStandardMaterial({ color: '#f07c6a', roughness: 0.28, metalness: 0.04 }),
+  ];
 
   const pineUniforms = {
     uTime: { value: 0 },
@@ -854,10 +933,53 @@ export function createFlora(assets) {
     }
   }
 
+  const FRUIT_SEASON_COLORS = {
+    spring: [new THREE.Color('#f28f7e'), new THREE.Color('#e8685c'), new THREE.Color('#f4b266')],
+    summer: [new THREE.Color('#d94638'), new THREE.Color('#92ba46'), new THREE.Color('#eb8244')],
+    autumn: [new THREE.Color('#cc2e22'), new THREE.Color('#eb8824'), new THREE.Color('#e24e2b')],
+    winter: [new THREE.Color('#b63834'), new THREE.Color('#c84e42'), new THREE.Color('#a4302c')],
+  };
+
+  function shakeTreeAt(worldPoint, waterSystem = null) {
+    if (!worldPoint) return 0;
+    let dropped = 0;
+    // Find up to 4 nearest fruits to the clicked canopy point and drop them with bounce physics
+    const nearby = orchardFruits
+      .map((fr) => ({ fr, dSq: fr.pos.distanceToSquared(worldPoint) }))
+      .filter((item) => item.dSq < 0.72)
+      .sort((a, b) => a.dSq - b.dSq)
+      .slice(0, 4);
+
+    const spawnList = nearby.length > 0 ? nearby.map((n) => n.fr) : [];
+    for (let i = 0; i < spawnList.length && fallingFruits.length < 24; i++) {
+      const fr = spawnList[i];
+      const mat = fallingFruitMats[fr.kind % fallingFruitMats.length];
+      const mesh = new THREE.Mesh(fallingFruitGeo, mat);
+      mesh.position.copy(fr.pos);
+      mesh.scale.set(1.0, 0.92, 1.0);
+      mesh.userData = {
+        vx: (Math.random() - 0.5) * 0.42,
+        vy: 0.18 + Math.random() * 0.22,
+        vz: (Math.random() - 0.5) * 0.42,
+        age: 0,
+        bounces: 0,
+        waterSystem,
+      };
+      dynamicPlantsGroup.add(mesh);
+      fallingFruits.push(mesh);
+      dropped++;
+    }
+
+    // Also flutter 6 celebratory leaves/petals from the shaken canopy
+    spawnBloomMotes(worldPoint.x, worldPoint.y, worldPoint.z, dropped > 0 ? '#f6a26c' : '#f4c0d2');
+    return dropped;
+  }
+
   let elapsed = 0;
   let lastFloraSeasonSig = '';
   const cDec = [new THREE.Color(), new THREE.Color(), new THREE.Color()];
   const cChr = [new THREE.Color(), new THREE.Color(), new THREE.Color()];
+  const cFruit = [new THREE.Color(), new THREE.Color(), new THREE.Color()];
   const tmpCol = new THREE.Color();
   const pineCol = new THREE.Color();
   const pineDark = new THREE.Color('#1a361e');
@@ -887,6 +1009,10 @@ export function createFlora(assets) {
     leafUniforms.uTime.value = elapsed;
     leafUniforms.uWind.value = windStrength;
     leafUniforms.uWinterShrink.value = Math.max(0.15, 1 - weights.winter * 0.85);
+    fruitUniforms.uTime.value = elapsed;
+    fruitUniforms.uWind.value = windStrength;
+    fruitUniforms.uFruitScale.value =
+      weights.spring * 0.84 + weights.summer * 0.98 + weights.autumn * 1.18 + weights.winter * 0.56;
     pineUniforms.uTime.value = elapsed;
     pineUniforms.uWind.value = windStrength;
 
@@ -911,6 +1037,7 @@ export function createFlora(assets) {
       for (let k = 0; k < 3; k++) {
         mixPalette(DECIDUOUS_PALETTES, k, weights, cDec[k]);
         mixPalette(CHERRY_PALETTES, k, weights, cChr[k]);
+        mixPalette(FRUIT_SEASON_COLORS, k, weights, cFruit[k]);
       }
 
       for (let i = 0; i < deciduousSprigs.length; i++) {
@@ -919,6 +1046,11 @@ export function createFlora(assets) {
         leafInstanced.setColorAt(i, tmpCol);
       }
       if (leafInstanced.instanceColor) leafInstanced.instanceColor.needsUpdate = true;
+
+      for (let i = 0; i < orchardFruits.length; i++) {
+        fruitInstanced.setColorAt(i, cFruit[orchardFruits[i].kind]);
+      }
+      if (fruitInstanced.instanceColor) fruitInstanced.instanceColor.needsUpdate = true;
 
       for (let i = 0; i < pineBoughs.length; i++) {
         const pb = pineBoughs[i];
@@ -971,6 +1103,40 @@ export function createFlora(assets) {
       m.material.opacity = (1 - t) * 0.9;
     }
 
+    // Gravity + bounce physics for shaken falling orchard fruits
+    for (let i = fallingFruits.length - 1; i >= 0; i--) {
+      const m = fallingFruits[i];
+      const ud = m.userData;
+      ud.age += dt;
+      if (ud.age > 14.0) {
+        dynamicPlantsGroup.remove(m);
+        fallingFruits.splice(i, 1);
+        continue;
+      }
+      if (ud.age > 12.5) {
+        const fade = Math.max(0.01, (14.0 - ud.age) / 1.5);
+        m.scale.set(fade, fade * 0.92, fade);
+      }
+      if (ud.bounces < 3) {
+        ud.vy -= 3.2 * dt;
+        m.position.x = THREE.MathUtils.clamp(m.position.x + ud.vx * dt, -3.35, 3.35);
+        m.position.z = THREE.MathUtils.clamp(m.position.z + ud.vz * dt, -2.55, 2.55);
+        m.position.y += ud.vy * dt;
+        const groundY = getTerrainHeight(m.position.x, m.position.z);
+        const surfY = Math.max(groundY, WATER_LEVEL - 0.01);
+        if (m.position.y <= surfY + 0.018) {
+          m.position.y = surfY + 0.018;
+          if (groundY < WATER_LEVEL - 0.02 && ud.bounces === 0 && ud.waterSystem && ud.waterSystem.addRipple) {
+            ud.waterSystem.addRipple(m.position.x, m.position.z, 0.55);
+          }
+          ud.vy = -ud.vy * 0.36;
+          ud.vx *= 0.52;
+          ud.vz *= 0.52;
+          ud.bounces++;
+        }
+      }
+    }
+
     // Floating autumn maple leaves drifting gently on lake surface
     const showMaple = weights.autumn > 0.28 && snowAmount < 0.35;
     for (const leaf of autumnLeaves) {
@@ -990,8 +1156,11 @@ export function createFlora(assets) {
     group,
     grassMesh,
     detailDecorGroup,
+    leafInstanced,
+    fruitInstanced,
     lilyPadPositions,
     plantAt,
+    shakeTreeAt,
     applyWindBrush,
     update,
   };

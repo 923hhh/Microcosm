@@ -175,8 +175,18 @@ export function createSoundscape() {
     }
   }
 
+  function setPaused(paused) {
+    if (!ctx) return;
+    if (paused && ctx.state === 'running') {
+      ctx.suspend().catch(() => {});
+    } else if (!paused && enabled && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+  }
+
   return {
     setEnabled,
+    setPaused,
     isEnabled: () => enabled,
     playPlop,
     playCabinLatch,

@@ -34,6 +34,7 @@ body,
   width: 100%;
   height: 100%;
   cursor: grab;
+  touch-action: none;
 }
 
 #terrarium-canvas:active {
@@ -474,4 +475,68 @@ body,
 
 #hud-root.zen-hidden .zen-restore:hover {
   opacity: 1;
+}
+
+/* Mobile & Tablet Responsive Ergonomics */
+@media (max-width: 768px) {
+  .bare-title {
+    top: calc(14px + env(safe-area-inset-top, 0px));
+    left: 16px;
+    font-size: 17px;
+  }
+
+  .top-capsule,
+  .zen-restore {
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    right: 14px;
+  }
+
+  .top-capsule {
+    height: 42px;
+    padding: 0 7px;
+  }
+
+  .cap-icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .mini-dock {
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    right: 132px;
+    height: 42px;
+    padding: 0 7px;
+  }
+
+  .cycle-dial {
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    right: 12px;
+    transform: scale(0.86);
+    transform-origin: bottom right;
+  }
+
+  .cam-popover {
+    top: calc(62px + env(safe-area-inset-top, 0px));
+    right: 14px;
+  }
+
+  .weather-popover,
+  .tools-popover {
+    bottom: calc(128px + env(safe-area-inset-bottom, 0px));
+    right: 14px;
+    max-width: calc(100vw - 28px);
+  }
+
+  .pop-item,
+  .pop-action {
+    padding: 9px 11px;
+    font-size: 13px;
+  }
+
+  .toast-pill {
+    top: calc(60px + env(safe-area-inset-top, 0px));
+    max-width: calc(100vw - 32px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }

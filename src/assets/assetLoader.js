@@ -281,9 +281,9 @@ export async function loadTerrariumAssets(renderer, onProgress) {
   async function loadPBRSet(id, repeatX = 1, repeatY = 1) {
     const base = `./assets/textures/${id}`;
     const [map, normalMap, roughnessMap] = await Promise.all([
-      loadTex(`${base}/diff.jpg`, true, repeatX, repeatY),
-      loadTex(`${base}/nor_gl.jpg`, false, repeatX, repeatY),
-      loadTex(`${base}/rough.jpg`, false, repeatX, repeatY),
+      loadTex(`${base}/diff.webp`, true, repeatX, repeatY),
+      loadTex(`${base}/nor_gl.webp`, false, repeatX, repeatY),
+      loadTex(`${base}/rough.webp`, false, repeatX, repeatY),
     ]);
     return { map, normalMap, roughnessMap };
   }
@@ -320,7 +320,6 @@ export async function loadTerrariumAssets(renderer, onProgress) {
   const [
     envMap,
     walnut,
-    soilWall,
     forestFloor,
     cliffSide,
     cobble,
@@ -332,7 +331,6 @@ export async function loadTerrariumAssets(renderer, onProgress) {
   ] = await Promise.all([
     loadHDRI('./assets/hdri/studio_small_09_1k.hdr'),
     loadPBRSet('black_walnut_veneer_01', 4, 3),
-    loadPBRSet('excavated_soil_wall', 2, 1),
     loadPBRSet('forest_floor', 5, 4),
     loadPBRSet('cliff_side', 4, 4),
     loadPBRSet('cobblestone_02', 2, 1),
@@ -395,7 +393,6 @@ export async function loadTerrariumAssets(renderer, onProgress) {
     envMap,
     pbr: {
       walnut,
-      soilWall,
       forestFloor,
       cliffSide,
       cobble,

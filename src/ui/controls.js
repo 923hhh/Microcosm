@@ -81,13 +81,13 @@ export function createControlsHUD({
         <button class="pop-action" id="btn-wind-brush">༄ 划风笔刷</button>
         <button class="pop-action" id="btn-drift">↻ 展陈缓游</button>
         <button class="pop-action active" id="btn-glass">玻璃壁</button>
-        <button class="pop-action active" id="btn-dof">微距景深</button>
+        <button class="pop-action ${initialState.dofEnabled === false ? '' : 'active'}" id="btn-dof">微距景深</button>
         <button class="pop-action ${initialState.qualityMode === 'high' ? 'active' : ''}" id="btn-quality">${
-          initialState.qualityMode === 'high' ? '画质 · 高清' : '画质 · 流畅'
+          initialState.qualityMode === 'high' ? '画质 · 高清' : initialState.qualityMode === 'low' ? '画质 · 节能' : '画质 · 流畅'
         }</button>
       </div>
       <div class="pop-hint">
-        拖动外环轮回四季，拖动内环调节昼夜，中心键开启自动轮回 · 双击湖面撒鱼食
+        外环轮回四季 · 内环调节昼夜 · 点击果树摇落果实 · 双击湖面撒鱼食
       </div>
     </div>
 
@@ -394,13 +394,24 @@ export function createControlsHUD({
     dofBtn.classList.toggle('active', active);
   });
 
+  function syncQualityDisplay(mode) {
+    const isHigh = mode === 'high';
+    const isLow = mode === 'low';
+    qualityBtn.classList.toggle('active', isHigh);
+    qualityBtn.textContent = isHigh ? '画质 · 高清' : isLow ? '画质 · 节能' : '画质 · 流畅';
+  }
+
   qualityBtn.addEventListener('click', () => {
     if (!onQualityToggle) return;
     const mode = onQualityToggle();
-    const isHigh = mode === 'high';
-    qualityBtn.classList.toggle('active', isHigh);
-    qualityBtn.textContent = isHigh ? '画质 · 高清' : '画质 · 流畅';
-    showToast(isHigh ? '已切换：高清光学渲染' : '已切换：流畅省能模式');
+    syncQualityDisplay(mode);
+    const msg =
+      mode === 'high'
+        ? '已切换：高清光学渲染'
+        : mode === 'low'
+        ? '已切换：极致节能模式'
+        : '已切换：流畅均衡模式';
+    showToast(msg);
   });
 
   soundBtn.addEventListener('click', () => {
@@ -428,6 +439,7 @@ export function createControlsHUD({
 
   return {
     updateTimeDisplay,
+    syncQualityDisplay,
     showToast,
   };
 }

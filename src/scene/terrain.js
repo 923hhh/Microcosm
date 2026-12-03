@@ -402,7 +402,7 @@ export function createTerrain(assets) {
   // 4-Layer Geological Cutaway Skirt Walls (humus topsoil, clay loam, river cobbles, bedrock)
   const cutawayMat = new THREE.MeshStandardMaterial({
     map: assets.cutawayStrataMap,
-    normalMap: assets.cutawayStrataNormalMap || assets.pbr.soilWall.normalMap,
+    normalMap: assets.cutawayStrataNormalMap,
     normalScale: new THREE.Vector2(1.45, 1.45),
     roughness: 0.88,
     metalness: 0.03,
@@ -454,31 +454,21 @@ export function createTerrain(assets) {
   group.add(buildSkirt(segZ, (t) => ({ x: -TANK_HALF_W, z: -TANK_HALF_D + t * TANK_DEPTH }), false));
   group.add(buildSkirt(segZ, (t) => ({ x: TANK_HALF_W, z: -TANK_HALF_D + t * TANK_DEPTH }), true));
 
-  // Sculpted 3D alpine granite outcrops sunken cleanly into mountain flanks & waterfall gorge walls
+  // Curated deeply-seated alpine granite outcrops (decluttered from 16 -> 6 for cleaner mountain silhouette)
   const cragSpecs = [
-    [-1.42, -1.55, 0.36, 0.4, 1.05],
-    [-1.08, -1.32, 0.32, 1.7, 1.02],
-    [-1.78, -1.24, 0.34, 2.5, 1.04],
-    [-0.54, -1.08, 0.34, 0.8, 1.12],
-    [0.18, -1.02, 0.32, 2.2, 1.10],
-    [1.68, -1.42, 0.36, 1.1, 1.05],
-    [1.32, -1.18, 0.32, 2.9, 1.02],
-    [2.05, -1.16, 0.34, 0.5, 1.04],
-    [-2.75, -1.38, 0.34, 1.9, 1.05],
-    [-2.35, -1.12, 0.30, 0.2, 1.00],
-    [-0.68, -1.58, 0.32, 2.7, 1.06],
-    [0.56, -1.62, 0.32, 1.4, 1.06],
-    [0.05, -1.98, 0.34, 2.1, 1.05],
-    [2.65, -0.95, 0.30, 0.9, 1.02],
-    [-1.15, -0.78, 0.28, 1.3, 1.00],
-    [0.98, -0.74, 0.28, 2.4, 1.00],
+    [-1.42, -1.55, 0.34, 0.4, 0.92],
+    [-0.58, -1.08, 0.28, 0.8, 0.96],
+    [0.24, -1.02, 0.27, 2.2, 0.94],
+    [1.68, -1.42, 0.34, 1.1, 0.92],
+    [-2.70, -1.36, 0.30, 1.9, 0.90],
+    [0.06, -1.96, 0.32, 2.1, 0.92],
   ];
   const cragMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     normalMap: assets.pbr.cliffSide.normalMap,
     normalScale: new THREE.Vector2(1.4, 1.4),
     roughnessMap: assets.pbr.cliffSide.roughnessMap,
-    color: '#5a5d5c',
+    color: '#5c5852',
     roughness: 0.90,
     metalness: 0.04,
   });
@@ -489,9 +479,9 @@ export function createTerrain(assets) {
   for (let i = 0; i < cragSpecs.length; i++) {
     const [cx, cz, th, ry, yStretch] = cragSpecs[i];
     const cy = getTerrainHeight(cx, cz);
-    cragDummy.position.set(cx, cy - th * 0.72, cz);
+    cragDummy.position.set(cx, cy - th * 0.78, cz);
     cragDummy.rotation.set(0.05, ry, -0.04);
-    cragDummy.scale.set(th * 1.12, th * yStretch, th * 0.95);
+    cragDummy.scale.set(th * 1.10, th * yStretch, th * 0.95);
     cragDummy.updateMatrix();
     cragInstanced.setMatrixAt(i, cragDummy.matrix);
   }

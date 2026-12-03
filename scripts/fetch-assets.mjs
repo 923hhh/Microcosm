@@ -7,7 +7,6 @@ const HDRI_IDS = ['studio_small_09'];
 
 const TEXTURE_IDS = [
   'black_walnut_veneer_01',
-  'excavated_soil_wall',
   'forest_floor',
   'cliff_side',
   'cobblestone_02',
@@ -17,16 +16,8 @@ const TEXTURE_IDS = [
 ];
 
 const MODEL_IDS = [
-  'boulder_01',
-  'coast_rocks_01',
   'fern_02',
   'moss_01',
-  'pine_tree_01',
-  'island_tree_01',
-  'jacaranda_tree',
-  'dead_tree_trunk',
-  'desk_lamp_arm_01',
-  'binder_notebook',
 ];
 
 async function fetchJson(url) {

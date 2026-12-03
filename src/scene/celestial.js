@@ -143,8 +143,59 @@ export function createCelestial(assets) {
   const stars = new THREE.Points(starGeo, starMat);
   group.add(stars);
 
+  // 4. Nighttime Shooting Star (streaks across upper glass sky periodically or on Moon click)
+  const meteorPos = new Float32Array(6);
+  const meteorGeo = new THREE.BufferGeometry();
+  meteorGeo.setAttribute('position', new THREE.BufferAttribute(meteorPos, 3));
+  const meteorMat = new THREE.LineBasicMaterial({
+    color: '#e8f1ff',
+    transparent: true,
+    opacity: 0.0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const meteorLine = new THREE.Line(meteorGeo, meteorMat);
+  meteorLine.visible = false;
+  group.add(meteorLine);
+
+  const meteorHead = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: assets.softGlow,
+      color: '#fff6da',
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  meteorHead.scale.setScalar(0.18);
+  meteorHead.visible = false;
+  group.add(meteorHead);
+
+  const meteorState = {
+    active: false,
+    age: 0,
+    duration: 0.85,
+    start: new THREE.Vector3(),
+    vel: new THREE.Vector3(),
+    cooldown: 5.0,
+  };
+
+  function triggerShootingStar() {
+    const dirSign = Math.random() > 0.5 ? 1 : -1;
+    meteorState.active = true;
+    meteorState.age = 0;
+    meteorState.duration = 0.72 + Math.random() * 0.35;
+    meteorState.start.set(-dirSign * (1.8 + Math.random() * 1.1), 4.25 + Math.random() * 0.38, -2.0 + Math.random() * 0.9);
+    meteorState.vel.set(dirSign * (3.8 + Math.random() * 1.4), -(1.25 + Math.random() * 0.6), 0.35);
+    meteorState.cooldown = 7.0 + Math.random() * 7.0;
+  }
+
   let pulseTimer = 0;
   let elapsed = 0;
+  const sunHueBase = new THREE.Color('#fff1c4');
+  const sunHueGold = new THREE.Color('#ff9648');
+  const sunHue = new THREE.Color();
 
   function pulse() {
     pulseTimer = 1.0;
@@ -168,7 +219,7 @@ export function createCelestial(assets) {
       sunGroup.scale.setScalar(bounce);
 
       const golden = Math.pow(1 - Math.sin(sunProgress * Math.PI), 1.6);
-      const sunHue = new THREE.Color('#fff1c4').lerp(new THREE.Color('#ff9648'), golden * 0.85);
+      sunHue.copy(sunHueBase).lerp(sunHueGold, golden * 0.85);
       sunMat.emissive.copy(sunHue);
       sunMat.opacity = Math.min(1, sunVis * 1.8) * clearMul;
       sunMat.emissiveIntensity = (1.9 + dayFactor * 0.6 + pulseTimer * 0.8) * clearMul;
@@ -202,6 +253,45 @@ export function createCelestial(assets) {
     if (stars.visible) {
       starMat.opacity = starVis * (0.72 + Math.sin(elapsed * 2.2) * 0.16);
     }
+
+    // Nighttime shooting star streak
+    if (starVis > 0.35) {
+      meteorState.cooldown -= dt;
+      if (!meteorState.active && meteorState.cooldown <= 0) {
+        triggerShootingStar();
+      }
+    }
+    if (meteorState.active) {
+      meteorState.age += dt;
+      const p = meteorState.age / meteorState.duration;
+      if (p >= 1) {
+        meteorState.active = false;
+        meteorLine.visible = false;
+        meteorHead.visible = false;
+      } else {
+        const hx = meteorState.start.x + meteorState.vel.x * meteorState.age;
+        const hy = meteorState.start.y + meteorState.vel.y * meteorState.age;
+        const hz = meteorState.start.z + meteorState.vel.z * meteorState.age;
+        const tailLen = 0.22;
+        meteorPos[0] = hx;
+        meteorPos[1] = hy;
+        meteorPos[2] = hz;
+        meteorPos[3] = hx - meteorState.vel.x * tailLen;
+        meteorPos[4] = hy - meteorState.vel.y * tailLen;
+        meteorPos[5] = hz - meteorState.vel.z * tailLen;
+        meteorGeo.attributes.position.needsUpdate = true;
+
+        const env = Math.sin(p * Math.PI) * Math.max(0.35, starVis);
+        meteorLine.visible = true;
+        meteorMat.opacity = env * 0.88;
+        meteorHead.visible = true;
+        meteorHead.position.set(hx, hy, hz);
+        meteorHead.material.opacity = env;
+      }
+    } else {
+      meteorLine.visible = false;
+      meteorHead.visible = false;
+    }
   }
 
   return {
@@ -209,6 +299,7 @@ export function createCelestial(assets) {
     sunGroup,
     moonGroup,
     pulse,
+    triggerShootingStar,
     update,
   };
 }

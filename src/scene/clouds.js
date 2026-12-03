@@ -335,7 +335,7 @@ export function createClouds() {
   }
 
   function setQuality(mode) {
-    sharedUniforms.uSteps.value = mode === 'high' ? 10 : 7;
+    sharedUniforms.uSteps.value = mode === 'high' ? 10 : mode === 'low' ? 5 : 7;
   }
 
   return {
