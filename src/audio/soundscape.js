@@ -148,6 +148,21 @@ export function createSoundscape() {
       masterGlassFilter.frequency.setTargetAtTime(glassCutoff, now, 0.25);
     }
 
+    if (biome === 'galaxy') {
+      // Ethereal deep-space cosmic hum + crystalline harmonic star chimes
+      waterGain.gain.setTargetAtTime(0.0, now, 0.3);
+      rainGain.gain.setTargetAtTime(0.015, now, 0.3);
+      windGain.gain.setTargetAtTime(isStorm ? 0.26 : 0.10, now, 0.35);
+      hearthGain.gain.setTargetAtTime(0.0, now, 0.25);
+      cricketTimer -= dt;
+      if (cricketTimer <= 0) {
+        const note = pentatonicNotes[Math.floor(Math.random() * pentatonicNotes.length)];
+        playTone(note * 0.5, note * 0.504, 0.95, 'sine', 0.032);
+        cricketTimer = isStorm ? 0.8 + Math.random() * 1.1 : 1.8 + Math.random() * 2.6;
+      }
+      return;
+    }
+
     if (biome === 'ocean') {
       // Deep aquatic reef rumble + gentle surface wash + sporadic underwater bubble blops
       waterGain.gain.setTargetAtTime(0.18 + (isStorm ? 0.14 : 0), now, 0.3);

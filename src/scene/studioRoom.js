@@ -99,12 +99,15 @@ export function createStudioRoom(assets) {
   group.add(backdropDome);
 
   let currentMode = 'studio';
+  let currentBiome = 'valley';
   const studioBase = new THREE.Color('#463222');
   const galleryBase = new THREE.Color('#25272b');
   const dayCenter = new THREE.Color('#362e26');
   const dayEdge = new THREE.Color('#0b0a09');
   const nightCenter = new THREE.Color('#131926');
   const nightEdge = new THREE.Color('#05070c');
+  const galaxyCenter = new THREE.Color('#070b18');
+  const galaxyEdge = new THREE.Color('#020307');
   const galleryCenter = new THREE.Color('#20232b');
 
   function setRoomMode(mode) {
@@ -112,7 +115,21 @@ export function createStudioRoom(assets) {
     deskMat.color.copy(mode === 'studio' ? studioBase : galleryBase);
   }
 
+  function setBiome(biome) {
+    currentBiome = biome || 'valley';
+  }
+
   function updateAtmosphere({ sunElevation, stormDim = 0, cabinLightsOn = false }) {
+    if (currentBiome === 'galaxy') {
+      const base = currentMode === 'studio' ? studioBase : galleryBase;
+      deskMat.color.copy(base).multiplyScalar(0.46);
+      tableUniforms.uNightGlow.value += (0.18 - tableUniforms.uNightGlow.value) * 0.15;
+      backdropUniforms.uCenterCol.value.copy(galaxyCenter);
+      backdropUniforms.uEdgeCol.value.copy(galaxyEdge);
+      tableUniforms.uEdgeFadeCol.value.copy(galaxyEdge);
+      return;
+    }
+
     const dayFactor = Math.max(0, Math.min(1, (sunElevation + 0.15) / 0.85));
     const dim = 1 - stormDim * 0.35;
     const base = currentMode === 'studio' ? studioBase : galleryBase;
@@ -136,6 +153,7 @@ export function createStudioRoom(assets) {
   return {
     group,
     setRoomMode,
+    setBiome,
     updateAtmosphere,
   };
 }

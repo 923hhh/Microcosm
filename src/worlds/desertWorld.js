@@ -1130,6 +1130,29 @@ export function createDesertWorld({
     camels.push({ group: cg, legs, neck, head, t: (0.12 - i * 0.042 + 1) % 1, hopBoost: 0 });
   }
 
+  // Fading sandy camel footprints left along the caravan trail
+  const FOOTPRINT_COUNT = 28;
+  const footprintGeo = new THREE.CircleGeometry(0.036, 8);
+  footprintGeo.rotateX(-Math.PI / 2);
+  const footprintMat = new THREE.MeshBasicMaterial({
+    color: '#7c5328',
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+  });
+  const footprintInst = new THREE.InstancedMesh(footprintGeo, footprintMat, FOOTPRINT_COUNT);
+  const footprints = Array.from({ length: FOOTPRINT_COUNT }, () => ({ x: 0, y: -10, z: 0, age: 99 }));
+  let fpCursor = 0;
+  let fpTimer = 0;
+  for (let i = 0; i < FOOTPRINT_COUNT; i++) {
+    dummy.position.set(0, -10, 0);
+    dummy.scale.setScalar(0.001);
+    dummy.updateMatrix();
+    footprintInst.setMatrixAt(i, dummy.matrix);
+  }
+  footprintInst.instanceMatrix.needsUpdate = true;
+  faunaGroup.add(footprintInst);
+
   // 6b. 3 Adorable Fennec Foxes with oversized perked ears!
   const foxMat = new THREE.MeshStandardMaterial({ color: '#e6c594', roughness: 0.72 });
   const earInnerMat = new THREE.MeshStandardMaterial({ color: '#d89b84', roughness: 0.75 });
@@ -1304,7 +1327,7 @@ export function createDesertWorld({
   sandPoints.renderOrder = 6;
   group.add(sandPoints);
 
-  // Swirling Sandstorm / Oasis Morning Mist Billow Sprites
+  // Swirling Sandstorm Billow Sprites (only during 沙尘暴 — no fog!)
   const mistSprites = [];
   for (let i = 0; i < 12; i++) {
     const sp = new THREE.Sprite(
@@ -1323,6 +1346,77 @@ export function createDesertWorld({
     group.add(sp);
     mistSprites.push(sp);
   }
+
+  // Rare Desert Rainshower Streaks & Desert Rainbow Arc (for 大漠骤雨 — triggers instant wildflower bloom!)
+  const DESERT_RAIN_COUNT = 190;
+  const dRainPos = new Float32Array(DESERT_RAIN_COUNT * 6);
+  const dRainDrops = [];
+  for (let i = 0; i < DESERT_RAIN_COUNT; i++) {
+    dRainDrops.push({
+      x: (Math.random() * 2 - 1) * 3.25,
+      y: 1.2 + Math.random() * 3.2,
+      z: (Math.random() * 2 - 1) * 2.45,
+      speed: 5.2 + Math.random() * 1.8,
+    });
+  }
+  const dRainGeo = new THREE.BufferGeometry();
+  dRainGeo.setAttribute('position', new THREE.BufferAttribute(dRainPos, 3));
+  const dRainMat = new THREE.LineBasicMaterial({
+    color: '#d8f0ff',
+    transparent: true,
+    opacity: 0.44,
+    depthWrite: false,
+  });
+  const dRainLines = new THREE.LineSegments(dRainGeo, dRainMat);
+  dRainLines.visible = false;
+  group.add(dRainLines);
+
+  const dRainbowGeo = new THREE.TorusGeometry(2.25, 0.14, 8, 40, Math.PI * 0.82);
+  const dRainbowMat = new THREE.ShaderMaterial({
+    uniforms: { uOpacity: { value: 0.0 } },
+    vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform float uOpacity;
+      varying vec2 vUv;
+      void main() {
+        float b = vUv.y;
+        vec3 col = vec3(1.0, 0.34, 0.28);
+        col = mix(col, vec3(1.0, 0.72, 0.25), smoothstep(0.12, 0.32, b));
+        col = mix(col, vec3(0.42, 0.90, 0.56), smoothstep(0.32, 0.58, b));
+        col = mix(col, vec3(0.32, 0.72, 1.0), smoothstep(0.58, 0.84, b));
+        float a = sin(clamp(b, 0.0, 1.0) * 3.14159) * smoothstep(0.0, 0.18, vUv.x) * smoothstep(1.0, 0.82, vUv.x) * uOpacity;
+        if (a < 0.005) discard;
+        gl_FragColor = vec4(col, a);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  const dRainbow = new THREE.Mesh(dRainbowGeo, dRainbowMat);
+  dRainbow.position.set(0.35, 1.38, -0.45);
+  dRainbow.rotation.set(0, -0.35, Math.PI * 0.09);
+  dRainbow.renderOrder = 7;
+  dRainbow.userData.skipGTAO = true;
+  dRainbow.visible = false;
+  group.add(dRainbow);
+
+  // Subtle Sunset Warm Horizon Glow behind the Red Sandstone Arch
+  const sunsetGlow = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: assets.softGlow,
+      color: '#ff9648',
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  sunsetGlow.position.set(-1.35, 2.55, -2.05);
+  sunsetGlow.scale.set(4.8, 2.8, 1);
+  sunsetGlow.userData.skipGTAO = true;
+  group.add(sunsetGlow);
 
   // =========================================================================
   // 8. WEATHER, SAND WIND BRUSH & INTERACTIVE RAYCASTING
@@ -1438,21 +1532,24 @@ export function createDesertWorld({
   const tmpPos = new THREE.Vector3();
   const tmpNext = new THREE.Vector3();
 
+  let desertRainBloom = 0;
+  let oasisRainRipTimer = 0;
+
   function updateWeather(dt, atmo) {
-    const isWindySand = currentWeather === 'rain'; // 扬沙微风
+    const isWindySand = currentWeather === 'rain'; // 流沙微风
     const isSandstorm = currentWeather === 'storm'; // 沙尘暴
-    const isMist = currentWeather === 'mist'; // 绿洲晨雾
-    const targetDim = isSandstorm ? 0.56 : isWindySand ? 0.16 : isMist ? 0.22 : 0.0;
+    const isDesertRain = currentWeather === 'special'; // 大漠骤雨
+    const targetDim = isSandstorm ? 0.56 : isWindySand ? 0.14 : isDesertRain ? 0.16 : 0.0;
     weatherDim += (targetDim - weatherDim) * Math.min(1, dt * 2.5);
 
     return {
       currentWeather,
-      isRaining: isWindySand || isSandstorm,
+      isRaining: isDesertRain,
       isSnowing: false,
       isStorm: isSandstorm,
       weatherDim,
       lightningFlash: 0,
-      windStrength: isSandstorm ? 3.2 : isWindySand ? 1.85 : 1.0 + swirlEnergy * 1.5,
+      windStrength: isSandstorm ? 3.2 : isWindySand ? 1.85 : isDesertRain ? 1.35 : 1.0 + swirlEnergy * 1.5,
     };
   }
 
@@ -1464,7 +1561,8 @@ export function createDesertWorld({
 
     const isSandstorm = weatherState.currentWeather === 'storm';
     const isWindySand = weatherState.currentWeather === 'rain';
-    const isMist = weatherState.currentWeather === 'mist';
+    const isDesertRain = weatherState.currentWeather === 'special';
+    desertRainBloom += ((isDesertRain ? 1.0 : 0.0) - desertRainBloom) * Math.min(1, dt * (isDesertRain ? 1.8 : 0.35));
 
     const baseWindX = isSandstorm ? 1.55 : isWindySand ? 0.72 : 0.20 + Math.sin(elapsed * 0.4) * 0.08;
     const decay = Math.exp(-dt * 1.5);
@@ -1473,10 +1571,10 @@ export function createDesertWorld({
     windUniforms.uTime.value = elapsed;
     windUniforms.uWind.value.lerp(windTarget, Math.min(1, dt * 5.0));
 
-    // Seasonal terrain, Populus euphratica & wildflower superbloom
+    // Seasonal terrain, Populus euphratica & wildflower superbloom (Spring OR 大漠骤雨!)
     seasonTerrainUniforms.uSnow.value = atmo.snowAmount;
     seasonTerrainUniforms.uAutumn.value = atmo.weights.autumn;
-    seasonTerrainUniforms.uSpring.value = atmo.weights.spring;
+    seasonTerrainUniforms.uSpring.value = Math.max(atmo.weights.spring, desertRainBloom);
 
     // Populus foliage shifts from spring green -> summer emerald -> radiant golden autumn -> bare pale winter
     cTmp
@@ -1485,10 +1583,11 @@ export function createDesertWorld({
       .lerp(new THREE.Color('#d2dce6'), atmo.weights.winter * 0.72);
     populusFoliageMat.color.copy(cTmp);
 
-    const springAmt = Math.round(atmo.weights.spring * 40);
+    const bloomWeight = Math.max(atmo.weights.spring, desertRainBloom);
+    const springAmt = Math.round(bloomWeight * 40);
     if (springAmt !== lastSpringKey) {
       lastSpringKey = springAmt;
-      const wfScale = THREE.MathUtils.smoothstep(atmo.weights.spring, 0.12, 0.72);
+      const wfScale = THREE.MathUtils.smoothstep(bloomWeight, 0.12, 0.72);
       wildflowerInst.visible = wfScale > 0.02;
       if (wildflowerInst.visible) {
         for (let i = 0; i < FLOWER_COUNT; i++) {
@@ -1502,6 +1601,41 @@ export function createDesertWorld({
         wildflowerInst.instanceMatrix.needsUpdate = true;
       }
     }
+
+    // Sunset warm mirage glow behind red rock arch
+    sunsetGlow.material.opacity = THREE.MathUtils.clamp(atmo.duskGlow * (1 - atmo.nightWeight * 0.75) * 0.42, 0, 0.36);
+
+    // Desert rain streaks & rainbow arc during 大漠骤雨
+    dRainLines.visible = isDesertRain;
+    if (isDesertRain) {
+      const rArr = dRainGeo.attributes.position.array;
+      for (let i = 0; i < DESERT_RAIN_COUNT; i++) {
+        const d = dRainDrops[i];
+        d.y -= d.speed * dt;
+        d.x += 0.25 * dt;
+        if (d.y < getDesertHeight(d.x, d.z)) {
+          d.y = 4.35 + Math.random() * 0.25;
+          d.x = (Math.random() * 2 - 1) * 3.25;
+          d.z = (Math.random() * 2 - 1) * 2.45;
+        }
+        const idx = i * 6;
+        rArr[idx] = d.x;
+        rArr[idx + 1] = d.y;
+        rArr[idx + 2] = d.z;
+        rArr[idx + 3] = d.x - 0.02;
+        rArr[idx + 4] = d.y + 0.15;
+        rArr[idx + 5] = d.z;
+      }
+      dRainGeo.attributes.position.needsUpdate = true;
+      oasisRainRipTimer -= dt;
+      if (oasisRainRipTimer <= 0) {
+        addRipple(1.18 + (Math.random() - 0.5) * 0.9, 0.85 + (Math.random() - 0.5) * 0.7, 0.65);
+        oasisRainRipTimer = 0.24;
+      }
+    }
+    const targetDRainbow = isDesertRain ? (1 - atmo.nightWeight * 0.7) * 0.36 : 0;
+    dRainbowMat.uniforms.uOpacity.value += (targetDRainbow - dRainbowMat.uniforms.uOpacity.value) * Math.min(1, dt * 2.5);
+    dRainbow.visible = dRainbowMat.uniforms.uOpacity.value > 0.008;
 
     // Aquifer cutaway gentle aquatic pulse
     cutawayMat.emissiveIntensity = 0.62 + Math.sin(elapsed * 1.8) * 0.18 + atmo.nightWeight * 0.55;
@@ -1580,6 +1714,34 @@ export function createDesertWorld({
       cm.legs[2].rotation.x = -stride * 0.38;
       cm.head.rotation.x = Math.sin(elapsed * 4.5 + cm.t * 25.0) * 0.08;
     }
+
+    // Stamp & gradually wind-erase sandy camel footprints behind the lead camel
+    fpTimer -= dt;
+    if (fpTimer <= 0 && camels.length) {
+      fpTimer = 0.42;
+      const lead = camels[0].group.position;
+      const side = (fpCursor % 2 === 0 ? 1 : -1) * 0.045;
+      const fx = lead.x + side;
+      const fz = lead.z + (fpCursor % 2 === 0 ? -0.02 : 0.02);
+      const fy = getDesertHeight(fx, fz) + 0.012;
+      footprints[fpCursor] = { x: fx, y: fy, z: fz, age: 0 };
+      fpCursor = (fpCursor + 1) % FOOTPRINT_COUNT;
+    }
+    let fpDirty = false;
+    for (let i = 0; i < FOOTPRINT_COUNT; i++) {
+      const fp = footprints[i];
+      if (fp.age < 12) {
+        fp.age += dt * (isSandstorm ? 2.5 : 1.0);
+        const fade = Math.max(0.001, 1 - fp.age / 12);
+        dummy.position.set(fp.x, fp.y, fp.z);
+        dummy.rotation.set(0, i * 0.5, 0);
+        dummy.scale.setScalar(fade);
+        dummy.updateMatrix();
+        footprintInst.setMatrixAt(i, dummy.matrix);
+        fpDirty = true;
+      }
+    }
+    if (fpDirty) footprintInst.instanceMatrix.needsUpdate = true;
 
     // Animate 3 Fennec Foxes
     for (const fx of foxes) {
@@ -1690,24 +1852,15 @@ export function createDesertWorld({
       sandGeo.attributes.position.needsUpdate = true;
     }
 
-    // Sandstorm billowing haze OR Oasis morning mist
-    const showBillows = isSandstorm || isMist;
+    // Sandstorm billowing haze (only during 沙尘暴 — no fog!)
     for (const sp of mistSprites) {
-      sp.visible = showBillows;
-      if (!showBillows) continue;
+      sp.visible = isSandstorm;
+      if (!isSandstorm) continue;
       const ud = sp.userData;
-      if (isSandstorm) {
-        sp.material.color.set('#d99d56').multiplyScalar(0.35 + 0.65 * atmo.dayFactor);
-        sp.material.opacity = 0.28 + Math.sin(elapsed * 2.4 + ud.phase) * 0.08;
-        sp.position.x = ((ud.bx + elapsed * 1.45 + 3.2) % 6.4) - 3.2;
-        sp.position.y = ud.by + Math.sin(elapsed * 1.8 + ud.phase) * 0.18;
-      } else {
-        // Cool pale mist hugging the crescent oasis
-        sp.material.color.set('#dbe9f5').multiplyScalar(0.45 + 0.55 * atmo.dayFactor);
-        sp.material.opacity = 0.22 + Math.sin(elapsed * 0.8 + ud.phase) * 0.06;
-        sp.position.x = 0.85 + Math.sin(elapsed * 0.35 + ud.phase) * 1.35;
-        sp.position.y = 1.25 + (ud.phase % 0.65);
-      }
+      sp.material.color.set('#d99d56').multiplyScalar(0.35 + 0.65 * atmo.dayFactor);
+      sp.material.opacity = 0.28 + Math.sin(elapsed * 2.4 + ud.phase) * 0.08;
+      sp.position.x = ((ud.bx + elapsed * 1.45 + 3.2) % 6.4) - 3.2;
+      sp.position.y = ud.by + Math.sin(elapsed * 1.8 + ud.phase) * 0.18;
     }
 
     return {
@@ -1743,15 +1896,16 @@ export function createDesertWorld({
       cameraPresets: Object.entries(DESERT_CAMERA_PRESETS).map(([key, v]) => ({ key, label: v.label })),
       weatherLabels: {
         clear: '烈日晴空',
-        rain: '扬沙微风',
+        rain: '流沙微风',
         storm: '沙尘暴',
-        mist: '绿洲晨雾',
+        special: '大漠骤雨',
         winterRain: '寒风扬沙',
         winterStorm: '大漠风沙',
+        winterSpecial: '大漠骤雨',
       },
       swirlLabel: '༄ 拂起沙风',
       brushLabel: '༄ 划风扬沙',
-      toolsHint: '划风笔刷扬起金沙 · 点篝火点亮营地 · 点仙人掌赏花（夜晚昙花一现） · 点泉眼起波',
+      toolsHint: '划风笔刷扬起金沙 · 点篝火点亮营地 · 点仙人掌赏花（夜晚昙花一现） · 大漠骤雨瞬间催开沙漠花海',
       seasonNames: {
         spring: '春 · 雨后沙漠花海',
         summer: '夏 · 炽烈金沙',
@@ -1760,9 +1914,9 @@ export function createDesertWorld({
       },
       weatherNames: {
         clear: '烈日晴空',
-        rain: '扬沙微风',
+        rain: '流沙微风',
         storm: '狂卷沙尘暴',
-        mist: '绿洲晨雾',
+        special: '大漠骤雨 · 沙漠花海',
       },
     },
     updateWeather,

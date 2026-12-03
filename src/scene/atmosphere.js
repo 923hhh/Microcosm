@@ -106,6 +106,7 @@ export function createAtmosphere(scene) {
     if (idx !== -1) {
       targetSeason = season;
       targetSeasonProgress = idx;
+      seasonProgress = idx;
     }
   }
 
@@ -136,6 +137,13 @@ export function createAtmosphere(scene) {
       winterSkyTint.set('#c4d2e0');
       groundDay.set('#4a2f19');
       groundNight.set('#141016');
+    } else if (biomeMode === 'galaxy') {
+      noonSunCol.set('#8ea8e8');
+      goldenSunCol.set('#7a88cc');
+      daySkyBase.set('#10172b');
+      winterSkyTint.set('#0e1528');
+      groundDay.set('#080b16');
+      groundNight.set('#04060d');
     } else {
       noonSunCol.set('#fff5e6');
       goldenSunCol.set('#ff9a52');
@@ -187,34 +195,46 @@ export function createAtmosphere(scene) {
     sunLight.color.copy(sunColor);
 
     const weatherMul = 1 - weatherDim * 0.52;
-    sunLight.intensity = dayFactor * (3.6 - weights.winter * 0.35) * weatherMul + lightningFlash * 2.6;
-    moonLight.intensity = (0.10 + nightWeight * 0.42) * (1 - weatherDim * 0.35) + lightningFlash * 1.4;
-
-    daySky.copy(daySkyBase).lerp(winterSkyTint, weights.winter * 0.5);
-
-    skyColor
-      .copy(nightSky)
-      .lerp(daySky, dayFactor)
-      .lerp(duskSky, THREE.MathUtils.clamp(dawnDusk * 0.65, 0, 1))
-      .multiplyScalar(1 - weatherDim * 0.35);
-
-    if (lightningFlash > 0.01) {
-      skyColor.lerp(lightningCol, Math.min(0.75, lightningFlash));
-    }
-
-    hemiLight.color.copy(skyColor);
-    hemiLight.groundColor.copy(groundDay).lerp(groundNight, nightWeight * 0.8);
-    hemiLight.intensity = (0.10 + dayFactor * 0.30) * (1 - weatherDim * 0.22) + lightningFlash * 0.9;
-    ambientLight.intensity = 0.03 + dayFactor * 0.03;
-
-    if (roomMode === 'gallery') {
-      bgColor.copy(bgGalleryDark).lerp(bgGalleryDay, dayFactor * 0.35);
-      fog.density = 0.004;
+    if (biomeMode === 'galaxy') {
+      sunLight.intensity = 0.28 + dayFactor * 0.18;
+      moonLight.intensity = 0.22;
+      hemiLight.color.set('#385296');
+      hemiLight.groundColor.set('#080c18');
+      hemiLight.intensity = 0.48;
+      ambientLight.intensity = 0.14;
+      bgColor.set('#05070e');
+      fog.density = 0.002;
+      fog.color.copy(bgColor);
     } else {
-      bgColor.copy(bgStudioDark).lerp(bgStudioDay, dayFactor * 0.85);
-      fog.density = 0.004 + weatherDim * 0.003;
+      sunLight.intensity = dayFactor * (3.6 - weights.winter * 0.35) * weatherMul + lightningFlash * 2.6;
+      moonLight.intensity = (0.10 + nightWeight * 0.42) * (1 - weatherDim * 0.35) + lightningFlash * 1.4;
+
+      daySky.copy(daySkyBase).lerp(winterSkyTint, weights.winter * 0.5);
+
+      skyColor
+        .copy(nightSky)
+        .lerp(daySky, dayFactor)
+        .lerp(duskSky, THREE.MathUtils.clamp(dawnDusk * 0.65, 0, 1))
+        .multiplyScalar(1 - weatherDim * 0.35);
+
+      if (lightningFlash > 0.01) {
+        skyColor.lerp(lightningCol, Math.min(0.75, lightningFlash));
+      }
+
+      hemiLight.color.copy(skyColor);
+      hemiLight.groundColor.copy(groundDay).lerp(groundNight, nightWeight * 0.8);
+      hemiLight.intensity = (0.10 + dayFactor * 0.30) * (1 - weatherDim * 0.22) + lightningFlash * 0.9;
+      ambientLight.intensity = 0.03 + dayFactor * 0.03;
+
+      if (roomMode === 'gallery') {
+        bgColor.copy(bgGalleryDark).lerp(bgGalleryDay, dayFactor * 0.35);
+        fog.density = 0.004;
+      } else {
+        bgColor.copy(bgStudioDark).lerp(bgStudioDay, dayFactor * 0.85);
+        fog.density = 0.004 + weatherDim * 0.003;
+      }
+      fog.color.copy(bgColor);
     }
-    fog.color.copy(bgColor);
 
     outState.hour = hour;
     outState.snowAmount = snowAmount;

@@ -356,6 +356,9 @@ export function createTerrariumTank(assets) {
     } else if (biome === 'desert') {
       emeraldEdgeMat.color.set('#e8ba74');
       emeraldEdgeMat.emissive.set('#a86826');
+    } else if (biome === 'galaxy') {
+      emeraldEdgeMat.color.set('#96b2ff');
+      emeraldEdgeMat.emissive.set('#3d5be0');
     } else {
       emeraldEdgeMat.color.set('#5adcb9');
       emeraldEdgeMat.emissive.set('#259c7f');
@@ -368,13 +371,12 @@ export function createTerrariumTank(assets) {
 
   function updateWeather(
     dt,
-    { isRaining = false, isStorm = false, isSnowing = false, currentWeather = 'clear', freezeAmount = 0, dayFactor = 1, sunColor, sunDir } = {}
+    { isRaining = false, isStorm = false, isSnowing = false, freezeAmount = 0, dayFactor = 1, sunColor, sunDir, disableGlassDrops = false } = {}
   ) {
     glassWeatherUniforms.uTime.value += dt;
     const rate = Math.min(1, dt * 1.8);
-    const targetRain = isRaining && !isSnowing ? (isStorm ? 1.0 : 0.68) : 0.0;
-    const targetMist =
-      currentWeather === 'mist' ? 0.85 : isSnowing ? 0.55 : isRaining ? 0.30 : freezeAmount * 0.25;
+    const targetRain = !disableGlassDrops && isRaining && !isSnowing ? (isStorm ? 1.0 : 0.62) : 0.0;
+    const targetMist = !disableGlassDrops && isSnowing ? 0.35 : !disableGlassDrops ? freezeAmount * 0.18 : 0.0;
     glassWeatherUniforms.uRain.value += (targetRain - glassWeatherUniforms.uRain.value) * rate;
     glassWeatherUniforms.uMist.value += (targetMist - glassWeatherUniforms.uMist.value) * rate;
     glassWeatherUniforms.uFreeze.value = freezeAmount;
@@ -383,7 +385,7 @@ export function createTerrariumTank(assets) {
       glassWeatherUniforms.uSunColor.value.copy(sunColor);
       glassPaneUniforms.uSunColor.value.copy(sunColor);
     }
-    glassPaneUniforms.uDayFactor.value = dayFactor;
+    glassPaneUniforms.uDayFactor.value = disableGlassDrops ? 0.04 : dayFactor;
     if (sunDir) glassPaneUniforms.uSunDir.value.copy(sunDir).normalize();
   }
 

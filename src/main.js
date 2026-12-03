@@ -66,11 +66,12 @@ const TiltShiftVignetteShader = {
   `,
 };
 
-const VALID_BIOMES = ['valley', 'ocean', 'desert'];
+const VALID_BIOMES = ['valley', 'ocean', 'desert', 'galaxy'];
 const BIOME_TITLES = {
   valley: '微界 · 山谷生态箱',
   ocean: '微界 · 珊瑚礁海缸',
   desert: '微界 · 红岩绿洲',
+  galaxy: '微界 · 银河星盒',
 };
 
 function parseBiomeFromHash() {
@@ -86,6 +87,10 @@ async function loadWorldFactory(biomeId) {
   if (biomeId === 'desert') {
     const mod = await import('./worlds/desertWorld.js');
     return mod.createDesertWorld;
+  }
+  if (biomeId === 'galaxy') {
+    const mod = await import('./worlds/galaxyWorld.js');
+    return mod.createGalaxyWorld;
   }
   const mod = await import('./worlds/valleyWorld.js');
   return mod.createValleyWorld;
@@ -289,7 +294,20 @@ async function init() {
     activeBiome = targetBiome;
     terrariumTank.setBiomeStyle(activeBiome);
     atmosphere.setBiome(activeBiome);
+    studioRoom.setBiome(activeBiome);
     celestialSystem.setBiome(activeBiome);
+    const isGalaxy = activeBiome === 'galaxy';
+    celestialSystem.group.visible = !isGalaxy;
+    if (isGalaxy) {
+      celestialSystem.sunGroup.visible = false;
+      celestialSystem.moonGroup.visible = false;
+      seasonProgress = 3.0; // Start at 今 · 138亿年 (Present Day)
+      atmosphere.setSeasonProgress(3.0, true);
+    } else if (seasonProgress > 2.95) {
+      seasonProgress = 0.0;
+      atmosphere.setSeasonProgress(0.0, true);
+    }
+    controls.minDistance = isGalaxy ? 0.48 : 2.6;
 
     activeWorld = factory({
       assets,
@@ -310,6 +328,7 @@ async function init() {
 
     if (hud) {
       hud.setWorldMeta(activeWorld.meta);
+      hud.updateTimeDisplay(hour, isPlayingTime, seasonProgress);
     }
 
     const overview = activeWorld.cameraPresets.overview;
@@ -354,7 +373,13 @@ async function init() {
     },
     onTimePlayToggle() {
       isPlayingTime = !isPlayingTime;
-      if (isPlayingTime && activeWorld) activeWorld.clearManualLightOverride();
+      if (isPlayingTime) {
+        if (activeBiome === 'galaxy' && seasonProgress >= 2.85) {
+          seasonProgress = 0.0;
+          atmosphere.setSeasonProgress(0.0, true);
+        }
+        if (activeWorld) activeWorld.clearManualLightOverride();
+      }
       hud.updateTimeDisplay(hour, isPlayingTime, seasonProgress);
       return isPlayingTime;
     },
@@ -366,7 +391,8 @@ async function init() {
         autumn: '秋',
         winter: '冬',
       };
-      hud.showToast(`季节已切换：${names[season] || season}`);
+      const prefix = activeBiome === 'galaxy' ? '宇宙纪元：' : '季节已切换：';
+      hud.showToast(`${prefix}${names[season] || season}`);
     },
     onSeasonProgressChange(nextProgress, immediate = false) {
       seasonProgress = ((nextProgress % 4) + 4) % 4;
@@ -385,6 +411,11 @@ async function init() {
     onCameraPreset(key) {
       const preset = activeWorld && activeWorld.cameraPresets[key];
       if (!preset) return;
+      if (activeWorld.focusTarget && (preset.focusKey || key === 'overview')) {
+        camAnim = null;
+        activeWorld.focusTarget(preset.focusKey || 'overview');
+        return;
+      }
       camAnim = {
         pos: preset.pos.clone(),
         target: preset.target.clone(),
@@ -596,10 +627,22 @@ async function init() {
     }
 
     if (isPlayingTime) {
-      const dHour = dt * 0.9;
-      hour = (hour + dHour) % 24;
-      seasonProgress = (seasonProgress + (dHour / 24.0) * 0.35) % 4;
-      atmosphere.setSeasonProgress(seasonProgress, true);
+      if (activeBiome === 'galaxy') {
+        // Play cinematic cosmic evolution from Singularity (0.0) -> Present Day (3.0) over ~18 seconds, then settle at Today
+        seasonProgress += dt * 0.175;
+        if (seasonProgress >= 3.0) {
+          seasonProgress = 3.0;
+          isPlayingTime = false;
+          hud.showToast('演化抵达当下 138 亿年 · 银河与太阳系成型（再点播放可重演大爆炸）');
+        }
+        atmosphere.setSeasonProgress(seasonProgress, true);
+        hud.updateTimeDisplay(hour, isPlayingTime, seasonProgress);
+      } else {
+        const dHour = dt * 0.9;
+        hour = (hour + dHour) % 24;
+        seasonProgress = (seasonProgress + (dHour / 24.0) * 0.35) % 4;
+        atmosphere.setSeasonProgress(seasonProgress, true);
+      }
     }
 
     const weatherState = activeWorld
@@ -618,7 +661,7 @@ async function init() {
       ? activeWorld.update(dt, latestAtmo, weatherState)
       : { seasonChanged: false, cabinLightsOn: false };
 
-    scene.environmentIntensity = 0.14 + latestAtmo.dayFactor * 0.46;
+    scene.environmentIntensity = activeBiome === 'galaxy' ? 0.16 : 0.14 + latestAtmo.dayFactor * 0.46;
 
     studioRoom.updateAtmosphere({
       hour: latestAtmo.hour,
@@ -637,12 +680,14 @@ async function init() {
       sunDir: latestAtmo.sunDir,
     });
 
-    celestialSystem.update(dt, {
-      hour: latestAtmo.hour,
-      dayFactor: latestAtmo.dayFactor,
-      nightWeight: latestAtmo.nightWeight,
-      weatherDim: weatherState.weatherDim,
-    });
+    if (activeBiome !== 'galaxy') {
+      celestialSystem.update(dt, {
+        hour: latestAtmo.hour,
+        dayFactor: latestAtmo.dayFactor,
+        nightWeight: latestAtmo.nightWeight,
+        weatherDim: weatherState.weatherDim,
+      });
+    }
 
     soundscape.update(dt, {
       nightWeight: latestAtmo.nightWeight,

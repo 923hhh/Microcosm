@@ -57,6 +57,7 @@ export function createControlsHUD({
       <button class="biome-btn ${initBiome === 'valley' ? 'active' : ''}" data-biome="valley">山谷</button>
       <button class="biome-btn ${initBiome === 'ocean' ? 'active' : ''}" data-biome="ocean">海洋</button>
       <button class="biome-btn ${initBiome === 'desert' ? 'active' : ''}" data-biome="desert">沙漠</button>
+      <button class="biome-btn ${initBiome === 'galaxy' ? 'active' : ''}" data-biome="galaxy">银河</button>
     </div>
 
     <div class="top-capsule">
@@ -80,7 +81,7 @@ export function createControlsHUD({
       <button class="pop-item active" data-weather="clear" id="btn-clear">晴朗</button>
       <button class="pop-item" data-weather="rain" id="btn-rain">细雨</button>
       <button class="pop-item" data-weather="storm" id="btn-storm">雷雨</button>
-      <button class="pop-item" data-weather="mist" id="btn-mist">薄雾</button>
+      <button class="pop-item" data-weather="special" id="btn-special">太阳雨</button>
     </div>
 
     <div class="float-popover tools-popover" id="tools-popover">
@@ -159,7 +160,7 @@ export function createControlsHUD({
   const clearBtn = root.querySelector('#btn-clear');
   const rainBtn = root.querySelector('#btn-rain');
   const stormBtn = root.querySelector('#btn-storm');
-  const mistBtn = root.querySelector('#btn-mist');
+  const specialBtn = root.querySelector('#btn-special');
   const toolsHintEl = root.querySelector('#tools-hint');
   const soundBtn = root.querySelector('#btn-sound');
   const camMenuBtn = root.querySelector('#btn-cam-menu');
@@ -181,6 +182,35 @@ export function createControlsHUD({
   let currentHour = initialState.hour ?? 10.5;
   let currentSeasonProgress = initialState.seasonProgress ?? 0.0;
   let lastWinterWeatherState = false;
+  let dialMode = initialState.biome === 'galaxy' ? 'cosmic' : 'earth';
+
+  const EARTH_DIAL_LABELS = [
+    { text: '春', title: '春 · 落樱' },
+    { text: '夏', title: '夏 · 浓翠' },
+    { text: '秋', title: '秋 · 红枫' },
+    { text: '冬', title: '冬 · 覆雪' },
+  ];
+  const COSMIC_DIAL_LABELS = [
+    { text: '奇', title: '奇 · 宇宙奇点 (0亿年)' },
+    { text: '炽', title: '炽 · 星云混沌 (4亿年)' },
+    { text: '星', title: '星 · 银河成型 (46亿年)' },
+    { text: '今', title: '今 · 此刻太阳系 (138亿年)' },
+  ];
+
+  function formatCosmicAge(progress) {
+    const p = ((progress % 4) + 4) % 4;
+    let gy = 0;
+    if (p <= 1.0) {
+      gy = p * 4.0;
+    } else if (p <= 2.0) {
+      gy = 4.0 + (p - 1.0) * 42.0;
+    } else if (p <= 3.0) {
+      gy = 46.0 + (p - 2.0) * 92.0;
+    } else {
+      gy = 138.0 * (1.0 - (p - 3.0));
+    }
+    return gy < 1 ? `${(gy * 10).toFixed(0)}千万年` : `${Math.round(gy)}亿年`;
+  }
 
   let toastTimer = null;
   function showToast(msg) {
@@ -215,9 +245,10 @@ export function createControlsHUD({
     clear: '晴朗',
     rain: '细雨',
     storm: '雷雨',
-    mist: '薄雾',
+    special: '太阳雨',
     winterRain: '飘雪',
     winterStorm: '暴雪',
+    winterSpecial: '晴雪日晕',
   };
 
   function syncWeatherSeasonLabels(seasonProgress, force = false) {
@@ -228,11 +259,25 @@ export function createControlsHUD({
       clearBtn.textContent = activeWeatherLabels.clear;
       rainBtn.textContent = isWinter && activeWeatherLabels.winterRain ? activeWeatherLabels.winterRain : activeWeatherLabels.rain;
       stormBtn.textContent = isWinter && activeWeatherLabels.winterStorm ? activeWeatherLabels.winterStorm : activeWeatherLabels.storm;
-      mistBtn.textContent = activeWeatherLabels.mist;
+      specialBtn.textContent = isWinter && activeWeatherLabels.winterSpecial ? activeWeatherLabels.winterSpecial : activeWeatherLabels.special;
     }
   }
 
-  function setWorldMeta({ biomeId, cameraPresets, weatherLabels, toolsHint, swirlLabel, brushLabel }) {
+  function setWorldMeta({ biomeId, cameraPresets, weatherLabels, toolsHint, swirlLabel, brushLabel, dialMode: nextDialMode }) {
+    dialMode = nextDialMode || (biomeId === 'galaxy' ? 'cosmic' : 'earth');
+    const lblSet = dialMode === 'cosmic' ? COSMIC_DIAL_LABELS : EARTH_DIAL_LABELS;
+    seasonBtns.forEach((btn, idx) => {
+      if (lblSet[idx]) {
+        btn.textContent = lblSet[idx].text;
+        btn.title = lblSet[idx].title;
+      }
+    });
+    cycleDial.title =
+      dialMode === 'cosmic'
+        ? '拖动外环演化宇宙纪元（奇点→当下138亿年）· 点击中心播放演化史'
+        : '拖动外环轮回四季 · 拖动内环调节昼夜';
+    timeKnob.style.display = dialMode === 'cosmic' ? 'none' : '';
+
     if (biomeId) {
       biomeBtns.forEach((b) => b.classList.toggle('active', b.dataset.biome === biomeId));
     }
@@ -252,13 +297,14 @@ export function createControlsHUD({
     if (swirlLabel) swirlBtn.textContent = swirlLabel;
     if (brushLabel) windBrushBtn.textContent = brushLabel;
     windBrushBtn.classList.remove('active');
+    updateTimeDisplay(currentHour, playBtn.classList.contains('playing'), currentSeasonProgress);
   }
 
   function updateTimeDisplay(hour, isPlaying, seasonProgress = currentSeasonProgress) {
     currentHour = ((hour % 24) + 24) % 24;
     currentSeasonProgress = ((seasonProgress % 4) + 4) % 4;
 
-    timeLabel.textContent = formatHour(currentHour);
+    timeLabel.textContent = dialMode === 'cosmic' ? formatCosmicAge(currentSeasonProgress) : formatHour(currentHour);
     playIcon.innerHTML = isPlaying ? ICON_PAUSE : ICON_PLAY;
     playBtn.classList.toggle('playing', isPlaying);
 
@@ -269,11 +315,11 @@ export function createControlsHUD({
     const isDay = currentHour >= 6.0 && currentHour <= 18.5;
     timeKnob.setAttribute('fill', isDay ? '#ffe7a6' : '#9cc0f2');
 
-    // Position orbiting Season bead on outer ring (r=49, 春=0 at top -90deg, clockwise)
+    // Position orbiting Season/Cosmic bead on outer ring (r=49, top -90deg, clockwise)
     const sAng = (currentSeasonProgress / 4.0) * Math.PI * 2 - Math.PI / 2;
     seasonKnob.setAttribute('cx', (62 + Math.cos(sAng) * 49).toFixed(2));
     seasonKnob.setAttribute('cy', (62 + Math.sin(sAng) * 49).toFixed(2));
-    seasonKnob.setAttribute('fill', lerpSeasonColor(currentSeasonProgress));
+    seasonKnob.setAttribute('fill', dialMode === 'cosmic' ? '#92c8ff' : lerpSeasonColor(currentSeasonProgress));
 
     const nearestIdx = Math.round(currentSeasonProgress) % 4;
     seasonBtns.forEach((btn, idx) => btn.classList.toggle('active', idx === nearestIdx));
@@ -304,7 +350,7 @@ export function createControlsHUD({
 
     dragMoved = false;
     prevAngle = cwAngle;
-    dragTarget = rad > 38 ? 'season' : 'time';
+    dragTarget = dialMode === 'cosmic' || rad > 38 ? 'season' : 'time';
     cycleDial.setPointerCapture(e.pointerId);
 
     if (dragTarget === 'season') {
@@ -369,7 +415,11 @@ export function createControlsHUD({
     e.stopPropagation();
     const playing = onTimePlayToggle();
     updateTimeDisplay(currentHour, playing, currentSeasonProgress);
-    showToast(playing ? '开启昼夜与四季自动轮回' : '已暂停轮回');
+    if (dialMode === 'cosmic') {
+      showToast(playing ? '开启宇宙演化史：奇点大爆炸 → 当下 138 亿年' : '已暂停宇宙演化');
+    } else {
+      showToast(playing ? '开启昼夜与四季自动轮回' : '已暂停轮回');
+    }
   });
 
   weatherPopover.querySelectorAll('.pop-item').forEach((btn) => {

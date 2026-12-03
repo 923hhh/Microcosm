@@ -1037,11 +1037,33 @@ export function createOceanWorld({
   sail.rotation.y = 0.3;
   wreckGroup.add(mast, yard, sail);
 
-  // Miniature wooden helm wheel on stern
+  // Miniature wooden helm wheel & glowing brass stern lantern + sunken anchor
   const helm = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.013, 6, 12), brassWreckMat);
   helm.position.set(0.22, 0.72, 0);
   helm.rotation.y = Math.PI / 2;
-  wreckGroup.add(helm);
+  const sternLantern = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.048, 0),
+    new THREE.MeshStandardMaterial({
+      color: '#ffe498',
+      emissive: new THREE.Color('#ffaa32'),
+      emissiveIntensity: 1.2,
+      roughness: 0.2,
+    })
+  );
+  sternLantern.position.set(0.76, 0.56, 0);
+  const anchorGroup = new THREE.Group();
+  anchorGroup.position.set(-0.78, 0.02, 0.42);
+  anchorGroup.rotation.set(0.45, 0.5, 0.28);
+  const ironMat = new THREE.MeshStandardMaterial({ color: '#39414a', roughness: 0.65, metalness: 0.72 });
+  const aShank = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.34, 6), ironMat);
+  const aCross = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.16, 6), ironMat);
+  aCross.rotation.z = Math.PI / 2;
+  aCross.position.y = 0.10;
+  const aFluke = new THREE.Mesh(new THREE.TorusGeometry(0.10, 0.015, 6, 12, Math.PI), ironMat);
+  aFluke.rotation.z = Math.PI;
+  aFluke.position.y = -0.07;
+  anchorGroup.add(aShank, aCross, aFluke);
+  wreckGroup.add(helm, sternLantern, anchorGroup);
 
   group.add(wreckGroup);
   clickableObjects.push(wreckGroup);
@@ -1451,6 +1473,76 @@ export function createOceanWorld({
     crabList.push({ mesh: cg, ...crabConfigs[i], phase: i * 2.4 });
   }
 
+  // 5h. Interactive Color-Changing & Ink-Puffing Reef Octopus (小章鱼!)
+  const octoGroup = new THREE.Group();
+  const octoBaseX = 0.25;
+  const octoBaseZ = -0.32;
+  const octoBaseY = getSeabedHeight(octoBaseX, octoBaseZ) + 0.12;
+  octoGroup.position.set(octoBaseX, octoBaseY, octoBaseZ);
+  octoGroup.userData.interactable = 'octopus';
+
+  const octoPalette = ['#e8584a', '#9c52e8', '#22b8c8', '#f0a438', '#e64c96'];
+  let octoColorIdx = 0;
+  const octoMat = new THREE.MeshStandardMaterial({
+    color: octoPalette[0],
+    emissive: new THREE.Color(octoPalette[0]),
+    emissiveIntensity: 0.14,
+    roughness: 0.36,
+    metalness: 0.05,
+  });
+  const octoHead = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 12), octoMat);
+  octoHead.scale.set(0.95, 1.18, 1.05);
+  octoHead.position.y = 0.09;
+  octoHead.rotation.x = -0.22;
+  octoGroup.add(octoHead);
+
+  for (const sx of [-1, 1]) {
+    const eWhite = new THREE.Mesh(
+      new THREE.SphereGeometry(0.028, 8, 8),
+      new THREE.MeshStandardMaterial({ color: '#fff8ee', roughness: 0.2 })
+    );
+    eWhite.position.set(sx * 0.068, 0.055, 0.092);
+    const ePupil = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 6), eyeMat);
+    ePupil.position.set(sx * 0.072, 0.055, 0.114);
+    octoGroup.add(eWhite, ePupil);
+  }
+
+  const octoArms = [];
+  for (let a = 0; a < 8; a++) {
+    const ang = (a / 8) * Math.PI * 2;
+    const armCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.01, 0),
+      new THREE.Vector3(Math.cos(ang) * 0.14, -0.04, Math.sin(ang) * 0.14),
+      new THREE.Vector3(Math.cos(ang) * 0.24, -0.02, Math.sin(ang) * 0.24),
+      new THREE.Vector3(Math.cos(ang) * 0.28, 0.04, Math.sin(ang) * 0.28),
+    ]);
+    const armMesh = new THREE.Mesh(new THREE.TubeGeometry(armCurve, 10, 0.018, 6, false), octoMat);
+    octoGroup.add(armMesh);
+    octoArms.push(armMesh);
+  }
+  faunaGroup.add(octoGroup);
+  clickableObjects.push(octoGroup);
+
+  // Expanding swirling dark-indigo ink cloud sprites emitted when Octopus is startled!
+  const inkPuffs = [];
+  for (let i = 0; i < 6; i++) {
+    const sp = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: assets.softGlow,
+        color: '#1b1330',
+        transparent: true,
+        opacity: 0.0,
+        depthWrite: false,
+      })
+    );
+    sp.visible = false;
+    sp.renderOrder = 8;
+    sp.userData.skipGTAO = true;
+    faunaGroup.add(sp);
+    inkPuffs.push({ sprite: sp, age: 99, vx: 0, vy: 0, vz: 0 });
+  }
+  let octoStartle = 0;
+
   group.add(faunaGroup);
 
   // =========================================================================
@@ -1843,7 +1935,24 @@ export function createOceanWorld({
     while (rootObj && !rootObj.userData.interactable && rootObj.parent) rootObj = rootObj.parent;
     const kind = rootObj ? rootObj.userData.interactable : 'surface';
 
-    if (kind === 'jellyfish') {
+    if (kind === 'octopus') {
+      octoColorIdx = (octoColorIdx + 1) % octoPalette.length;
+      octoMat.color.set(octoPalette[octoColorIdx]);
+      octoMat.emissive.set(octoPalette[octoColorIdx]);
+      octoStartle = 1.0;
+      inkPuffs.forEach((p, idx) => {
+        p.age = 0;
+        p.sprite.position.copy(octoGroup.position).add(new THREE.Vector3(0, 0.08, 0));
+        const a = (idx / inkPuffs.length) * Math.PI * 2;
+        p.vx = Math.cos(a) * 0.28 + (Math.random() - 0.5) * 0.14;
+        p.vy = 0.24 + Math.random() * 0.22;
+        p.vz = Math.sin(a) * 0.28 + (Math.random() - 0.5) * 0.14;
+        p.sprite.visible = true;
+      });
+      burstBubblesAt(octoGroup.position.x, octoGroup.position.y + 0.12, octoGroup.position.z, 14, false);
+      soundscape.playPlop();
+      onFeedback('小章鱼受惊瞬间拟态变色，并喷出一团墨云躲闪！');
+    } else if (kind === 'jellyfish') {
       const idx = rootObj.userData.jellyIndex ?? 0;
       if (jellyList[idx]) jellyList[idx].pulseBoost = 1.0;
       burstBubblesAt(chosen.point.x, chosen.point.y, chosen.point.z, 14, false);
@@ -1890,8 +1999,8 @@ export function createOceanWorld({
   function updateWeather(dt, atmo) {
     const isRaining = currentWeather === 'rain' || currentWeather === 'storm';
     const isStorm = currentWeather === 'storm';
-    const isMist = currentWeather === 'mist';
-    const targetDim = isStorm ? 0.62 : isRaining ? 0.28 : isMist ? 0.36 : 0.0;
+    const isBioTide = currentWeather === 'special';
+    const targetDim = isStorm ? 0.62 : isRaining ? 0.26 : isBioTide ? 0.24 : 0.0;
     weatherDim += (targetDim - weatherDim) * Math.min(1, dt * 2.5);
 
     if (isStorm) {
@@ -1945,13 +2054,14 @@ export function createOceanWorld({
     swayUniforms.uTime.value = elapsed;
     swayUniforms.uCurrent.value.lerp(currentTarget, Math.min(1, dt * 5.0));
 
-    const nightBio = THREE.MathUtils.smoothstep(atmo.nightWeight, 0.25, 0.82);
+    const isBioTide = weatherState.currentWeather === 'special';
+    const nightBio = Math.max(THREE.MathUtils.smoothstep(atmo.nightWeight, 0.25, 0.82), isBioTide ? 0.96 : 0.0);
     causticUniforms.uTime.value = elapsed;
     causticUniforms.uDayFactor.value = atmo.dayFactor * (1 - weatherState.weatherDim * 0.45);
     causticUniforms.uNightBio.value = nightBio;
     causticUniforms.uSunColor.value.copy(atmo.sunColor);
 
-    const waveAmp = weatherState.isStorm ? 2.35 : weatherState.isRaining ? 1.45 : 1.0 + swirlEnergy * 0.8;
+    const waveAmp = weatherState.isStorm ? 2.35 : weatherState.isRaining ? 1.45 : isBioTide ? 1.32 : 1.0 + swirlEnergy * 0.8;
     surfaceUniforms.uTime.value = elapsed;
     surfaceUniforms.uWaveAmp.value += (waveAmp - surfaceUniforms.uWaveAmp.value) * Math.min(1, dt * 3.0);
     surfaceUniforms.uFreeze.value = atmo.weights.winter * 0.55;
@@ -1970,7 +2080,7 @@ export function createOceanWorld({
     wallUniforms.uNightBio.value = nightBio;
     wallUniforms.uAutumnTint.value = atmo.weights.autumn;
     wallUniforms.uWinterTint.value = atmo.weights.winter;
-    wallUniforms.uMist.value = weatherState.currentWeather === 'mist' ? 1.0 : 0.0;
+    wallUniforms.uMist.value = 0.0;
     wallUniforms.uSunColor.value.copy(atmo.sunColor);
 
     // God rays
@@ -2126,6 +2236,36 @@ export function createOceanWorld({
       cb.mesh.rotation.z = Math.sin(elapsed * 9 + cb.phase) * 0.08;
     }
 
+    // Animate Reef Octopus & startled ink cloud
+    octoStartle = Math.max(0, octoStartle - dt * 0.85);
+    const octoLift = Math.sin(octoStartle * Math.PI) * 0.34 + Math.sin(elapsed * 1.8) * 0.035;
+    octoGroup.position.set(
+      octoBaseX + Math.sin(elapsed * 0.45) * 0.14,
+      octoBaseY + octoLift,
+      octoBaseZ + Math.cos(elapsed * 0.38) * 0.12
+    );
+    octoGroup.rotation.y = Math.sin(elapsed * 0.5) * 0.45 + octoStartle * 1.2;
+    octoHead.scale.set(0.95 + Math.sin(elapsed * 3.2) * 0.06, 1.18 - Math.sin(elapsed * 3.2) * 0.07, 1.05);
+    octoMat.emissiveIntensity = 0.14 + nightBio * 0.55 + octoStartle * 0.65;
+    octoArms.forEach((arm, idx) => {
+      arm.rotation.x = Math.sin(elapsed * 3.6 + idx * 0.9) * (0.12 + octoStartle * 0.25);
+      arm.rotation.z = Math.cos(elapsed * 3.1 + idx * 0.7) * (0.12 + octoStartle * 0.25);
+    });
+    for (const puff of inkPuffs) {
+      if (puff.age >= 2.6) {
+        puff.sprite.visible = false;
+        continue;
+      }
+      puff.age += dt;
+      const t = puff.age / 2.6;
+      puff.sprite.position.x += (puff.vx + swayUniforms.uCurrent.value.x * 0.35) * dt;
+      puff.sprite.position.y += puff.vy * dt * (1 - t * 0.5);
+      puff.sprite.position.z += (puff.vz + swayUniforms.uCurrent.value.y * 0.35) * dt;
+      const sc = 0.18 + t * 0.72;
+      puff.sprite.scale.set(sc, sc, 1);
+      puff.sprite.material.opacity = Math.sin(t * Math.PI) * 0.68;
+    }
+
     // Rising Bubbles
     const bArr = bubbleGeo.attributes.position.array;
     for (let i = 0; i < BUBBLE_COUNT; i++) {
@@ -2214,16 +2354,17 @@ export function createOceanWorld({
       biomeId: 'ocean',
       cameraPresets: Object.entries(OCEAN_CAMERA_PRESETS).map(([key, v]) => ({ key, label: v.label })),
       weatherLabels: {
-        clear: '晴浪',
+        clear: '澄澈晴海',
         rain: '海面阵雨',
-        storm: '暴风巨浪',
-        mist: '深海幽雾',
+        storm: '热带风暴',
+        special: '荧光海潮',
         winterRain: '海面阵雨',
         winterStorm: '极寒风暴',
+        winterSpecial: '蓝眼泪潮',
       },
       swirlLabel: '༄ 搅动洋流',
       brushLabel: '༄ 拨动洋流',
-      toolsHint: '单击海面起浪 · 双击投喂鱼群 · 点宝箱冒气泡 · 点水母触发脉冲荧光',
+      toolsHint: '单击海面起浪 · 双击投喂鱼群 · 点章鱼拟态吐墨 · 点宝箱冒气泡 · 点水母荧光脉冲',
       seasonNames: {
         spring: '春 · 珊瑚产卵微光',
         summer: '夏 · 澄澈热带礁',
@@ -2231,10 +2372,10 @@ export function createOceanWorld({
         winter: '冬 · 极寒蓝海与浮冰',
       },
       weatherNames: {
-        clear: '晴浪通透',
+        clear: '澄澈晴海',
         rain: '海面阵雨',
-        storm: '暴风巨浪',
-        mist: '深海幽雾',
+        storm: '热带风暴',
+        special: '荧光海潮 · 蓝眼泪',
       },
     },
     updateWeather,
