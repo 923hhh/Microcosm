@@ -1180,12 +1180,14 @@ export function createGalaxyWorld({
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
   });
-  const tailPlane1 = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.62), cometTailMat);
-  tailPlane1.rotation.x = Math.PI / 2;
-  tailPlane1.position.z = 0.31;
+  const tailGeo = new THREE.PlaneGeometry(0.12, 0.64);
+  tailGeo.rotateX(Math.PI / 2);
+  tailGeo.translate(0, 0, 0.32);
+  const tailPlane1 = new THREE.Mesh(tailGeo, cometTailMat);
   tailPlane1.userData.skipGTAO = true;
-  const tailPlane2 = tailPlane1.clone();
+  const tailPlane2 = new THREE.Mesh(tailGeo, cometTailMat);
   tailPlane2.rotation.z = Math.PI / 2;
+  tailPlane2.userData.skipGTAO = true;
   cometGroup.add(cometCore, cometGlow, tailPlane1, tailPlane2);
   solarGroup.add(cometGroup);
 
