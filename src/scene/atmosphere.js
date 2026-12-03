@@ -60,6 +60,7 @@ export function createAtmosphere(scene) {
   let snowAmount = 0;
   let freezeAmount = 0;
   let roomMode = 'studio';
+  let biomeMode = 'valley';
 
   const sunDir = new THREE.Vector3();
   const sunDirNorm = new THREE.Vector3();
@@ -117,6 +118,32 @@ export function createAtmosphere(scene) {
 
   function setRoomMode(mode) {
     roomMode = mode;
+  }
+
+  function setBiome(biome) {
+    biomeMode = biome || 'valley';
+    if (biomeMode === 'ocean') {
+      noonSunCol.set('#eefaff');
+      goldenSunCol.set('#ffaa70');
+      daySkyBase.set('#69c8e6');
+      winterSkyTint.set('#9fd4e8');
+      groundDay.set('#0e2d3b');
+      groundNight.set('#05121d');
+    } else if (biomeMode === 'desert') {
+      noonSunCol.set('#fff1d2');
+      goldenSunCol.set('#ff8838');
+      daySkyBase.set('#89b8e8');
+      winterSkyTint.set('#c4d2e0');
+      groundDay.set('#4a2f19');
+      groundNight.set('#141016');
+    } else {
+      noonSunCol.set('#fff5e6');
+      goldenSunCol.set('#ff9a52');
+      daySkyBase.set('#97c1e2');
+      winterSkyTint.set('#c2d4e2');
+      groundDay.set('#221b14');
+      groundNight.set('#0d1016');
+    }
   }
 
   function update(dt, hour, weatherDim = 0, lightningFlash = 0) {
@@ -205,6 +232,7 @@ export function createAtmosphere(scene) {
     setSeason,
     setSeasonProgress,
     setRoomMode,
+    setBiome,
     update,
     getSeason: () => targetSeason,
     getSeasonProgress: () => seasonProgress,

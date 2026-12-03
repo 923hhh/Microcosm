@@ -349,6 +349,19 @@ export function createTerrariumTank(assets) {
     return glassVisible;
   }
 
+  function setBiomeStyle(biome) {
+    if (biome === 'ocean') {
+      emeraldEdgeMat.color.set('#56d3f5');
+      emeraldEdgeMat.emissive.set('#1a85ba');
+    } else if (biome === 'desert') {
+      emeraldEdgeMat.color.set('#e8ba74');
+      emeraldEdgeMat.emissive.set('#a86826');
+    } else {
+      emeraldEdgeMat.color.set('#5adcb9');
+      emeraldEdgeMat.emissive.set('#259c7f');
+    }
+  }
+
   function updateRim(nightWeight) {
     emeraldEdgeMat.emissiveIntensity = 0.34 + (1 - nightWeight) * 0.24;
   }
@@ -378,6 +391,7 @@ export function createTerrariumTank(assets) {
     group,
     glassGroup,
     setGlassVisible,
+    setBiomeStyle,
     updateRim,
     updateWeather,
     isGlassVisible: () => glassVisible,

@@ -1,8 +1,8 @@
 <div align="center">
 
-# Microcosm · 微界
+# Microcosm · 微界三部曲
 
-**一方置身书桌之上的交互式 3D 微缩玻璃生态箱 · 观昼夜流转，赏四季更迭**
+**一方置身书桌之上的交互式 3D 微缩玻璃生态箱 · 山谷 · 海洋 · 沙漠 · 观昼夜流转，赏四季更迭**
 
 [![Online Demo](https://img.shields.io/badge/Online%20Demo-GitHub%20Pages-2ea44f?style=flat-square&logo=github)](https://923hhh.github.io/Microcosm/)
 [![Three.js](https://img.shields.io/badge/Three.js-%5E0.170-000000?style=flat-square&logo=threedotjs)](https://threejs.org/)
@@ -10,7 +10,7 @@
 [![WebGL](https://img.shields.io/badge/WebGL-Shaders%20%26%20PBR-1f6feb?style=flat-square)](https://www.khronos.org/webgl/)
 [![Assets](https://img.shields.io/badge/Assets-Poly%20Haven%20CC0-d97706?style=flat-square)](https://polyhaven.com/)
 
-**[在线体验 Live Demo](https://923hhh.github.io/Microcosm/)** · **[交互指南](#交互探索指南)** · **[渲染与优化](#渲染管线与性能优化)** · **[本地运行](#本地运行)**
+**[山谷生态箱](https://923hhh.github.io/Microcosm/#valley)** · **[珊瑚礁海缸](https://923hhh.github.io/Microcosm/#ocean)** · **[红岩绿洲沙漠](https://923hhh.github.io/Microcosm/#desert)** · **[交互指南](#交互探索指南)** · **[渲染与优化](#渲染管线与性能优化)** · **[本地运行](#本地运行)**
 
 <br />
 
@@ -22,16 +22,15 @@
 
 ## 画面与生态特性
 
-**Microcosm（微界）** 将微缩山水、光学水体、大气天象与可交互生灵封入一方黄铜镶边超白玻璃箱内，在浏览器中实时呈现 24 小时昼夜光影与春夏秋冬四季演变：
+**Microcosm（微界）** 采用「共享展厅外壳 + 懒加载世界插件」架构，在黄铜镶边超白玻璃箱内呈现 **山谷 · 海洋 · 沙漠** 三套独立生态世界（支持顶部胶囊一键切换及 `#valley` / `#ocean` / `#desert` 链接直达，切换时自动释放离屏与几何显存）：
 
-| 模块 | 核心表现 | 对应源码 |
+| 世界 / 模块 | 核心表现 | 对应源码 |
 | --- | --- | --- |
-| **双通道光学水体** | 多股立体弧面瀑布、落潭水雾与晴日微虹、阶梯溪流（含涉石白沫）、湖泊实时折射/平面反射、玻璃剖面水层、冬季冰面与冰锥、物理波纹扩散 | [`src/scene/water.js`](./src/scene/water.js) |
-| **体积云与昼夜天象** | Raymarched 体积云层、太阳/月亮轨迹、星空与夜间流星、丁达尔体积光束（God Rays）、晴雨雷暴与薄雾天气、书桌与展厅双环境光 | [`src/scene/clouds.js`](./src/scene/clouds.js) · [`atmosphere.js`](./src/scene/atmosphere.js) · [`celestial.js`](./src/scene/celestial.js) · [`sunbeams.js`](./src/scene/sunbeams.js) |
-| **微缩地貌与超白玻璃** | Triplanar 映射花岗岩山崖、4 层 Sobel 法线地质剖面（腐殖土/黏壤/卵石/基岩）、单面菲涅尔超白玻璃缸壁、雨雾凝结响应 | [`src/scene/terrain.js`](./src/scene/terrain.js) · [`terrariumTank.js`](./src/scene/terrariumTank.js) · [`assetLoader.js`](./src/assets/assetLoader.js) |
-| **自由生灵与四季果林** | 四季叶色渐变与落樱/红枫/积雪响应、随季节成熟的果树与点击摇果掉落、木屋暖灯与烟囱炊烟、码头灯笼与划桨小木船、S 形游动与抢食锦鲤、自主栖息巡航飞鸟、萤火虫/蝴蝶/青蛙/游鸭/麋鹿 | [`src/scene/flora.js`](./src/scene/flora.js) · [`fauna.js`](./src/scene/fauna.js) · [`cabin.js`](./src/scene/cabin.js) |
-| **同心双环时间四季盘** | 右下角同心圆盘：内环调控 0–24 小时昼夜循环，外环连续切换春夏秋冬四季轮回，中心按键一键播放/暂停 | [`src/ui/controls.js`](./src/ui/controls.js) |
-| **空间程序声景** | 基于 Web Audio API 实时合成流水、风声、雨雷与鸟鸣虫吟，并随相机距离、时间与玻璃壁状态动态变化 | [`src/audio/soundscape.js`](./src/audio/soundscape.js) |
+| **山谷生态箱 (`#valley`)** | 立体弧面瀑布与微虹、湖泊实时折射/反射、四季樱花/红枫/果树（冬日自然落果积雪）、林间暖灯木屋与划桨小船、锦鲤/飞鸟/萤火虫/蝴蝶/青蛙/麋鹿 | [`src/worlds/valleyWorld.js`](./src/worlds/valleyWorld.js) · [`src/scene/`](./src/scene/) |
+| **珊瑚礁海缸 (`#ocean`)** | 80% 满缸蔚蓝水体与玻璃剖面水柱、实时海底焦散光网与水下丁达尔光柱、珊瑚拱门/鹿角珊瑚/海葵/巨砗磲/摇曳海带林、沉船与金光宝箱、小丑鱼/蓝黄倒吊鱼群/海龟/蝠鲼/脉冲发光水母/海马/海星/礁蟹、夜色「蓝眼泪」荧光海与冬季浮冰 | [`src/worlds/oceanWorld.js`](./src/worlds/oceanWorld.js) |
+| **红岩绿洲 (`#desert`)** | 细腻风纹金沙沙丘、层理红砂岩峡谷与自然拱门、月牙绿洲泉眼与棕榈/胡杨林、发光地下含水层地质剖面、游牧条纹帐篷与可点燃篝火火星、骆驼商队/耳廓狐/盘旋沙鹰/沙蜥/泉鱼/绿洲萤火虫、春日沙漠花海、夜晚「昙花一现」与大漠繁星流星 | [`src/worlds/desertWorld.js`](./src/worlds/desertWorld.js) |
+| **同心双环时间四季盘** | 右下角同心圆盘：内环调控 0–24 小时昼夜循环，外环连续切换春夏秋冬四季轮回，点击标签或拖动圆环即时响应 | [`src/ui/controls.js`](./src/ui/controls.js) |
+| **三生态空间声景** | 基于 Web Audio API 实时合成山谷溪瀑鸟虫、海洋深水波涌气泡、沙漠风沙篝火虫鸣三套空间声景，随相机距离与玻璃壁状态动态变化 | [`src/audio/soundscape.js`](./src/audio/soundscape.js) |
 
 ---
 

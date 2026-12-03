@@ -107,7 +107,7 @@ export function createCelestial(assets) {
   group.add(moonGroup);
 
   // 3. Subtle Upper-Glass Twinkling Starfield at Night
-  const STAR_COUNT = 60;
+  const STAR_COUNT = 120;
   const starGeo = new THREE.BufferGeometry();
   const starPos = new Float32Array(STAR_COUNT * 3);
   const starCol = new Float32Array(STAR_COUNT * 3);
@@ -115,9 +115,9 @@ export function createCelestial(assets) {
   const tmpCol = new THREE.Color();
 
   for (let i = 0; i < STAR_COUNT; i++) {
-    const sx = (Math.random() * 2 - 1) * 3.22;
-    const sy = 3.42 + Math.random() * 1.25;
-    const sz = -2.42 + Math.random() * 3.4;
+    const sx = (Math.random() * 2 - 1) * 3.24;
+    const sy = 3.58 + Math.random() * 1.15;
+    const sz = -2.42 + Math.random() * 3.6;
     starPos[i * 3] = sx;
     starPos[i * 3 + 1] = sy;
     starPos[i * 3 + 2] = sz;
@@ -130,6 +130,7 @@ export function createCelestial(assets) {
   }
   starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
   starGeo.setAttribute('color', new THREE.BufferAttribute(starCol, 3));
+  starGeo.setDrawRange(0, 60);
 
   const starMat = new THREE.PointsMaterial({
     map: assets.softGlow,
@@ -193,9 +194,16 @@ export function createCelestial(assets) {
 
   let pulseTimer = 0;
   let elapsed = 0;
+  let biomeMode = 'valley';
   const sunHueBase = new THREE.Color('#fff1c4');
   const sunHueGold = new THREE.Color('#ff9648');
   const sunHue = new THREE.Color();
+
+  function setBiome(biome) {
+    biomeMode = biome || 'valley';
+    starGeo.setDrawRange(0, biomeMode === 'desert' ? STAR_COUNT : 60);
+    starMat.size = biomeMode === 'desert' ? 0.082 : 0.065;
+  }
 
   function pulse() {
     pulseTimer = 1.0;
@@ -207,6 +215,9 @@ export function createCelestial(assets) {
     const bounce = 1 + Math.sin(pulseTimer * Math.PI) * 0.24;
 
     const clearMul = 1 - weatherDim * 0.72;
+    const isOcean = biomeMode === 'ocean';
+    const baseArcY = isOcean ? 4.02 : 3.35;
+    const arcLift = isOcean ? 0.56 : 1.06;
 
     // Solar arc: 05:30 -> 19:00
     const sunProgress = (hour - 5.5) / 13.5; // 0 -> 1
@@ -214,7 +225,7 @@ export function createCelestial(assets) {
     sunGroup.visible = sunVis > 0.02;
     if (sunGroup.visible) {
       const sx = THREE.MathUtils.lerp(-2.65, 2.65, sunProgress);
-      const sy = 3.35 + Math.sin(sunProgress * Math.PI) * 1.06;
+      const sy = baseArcY + Math.sin(sunProgress * Math.PI) * arcLift;
       sunGroup.position.set(sx, sy, -1.72);
       sunGroup.scale.setScalar(bounce);
 
@@ -235,7 +246,7 @@ export function createCelestial(assets) {
     moonGroup.visible = moonVis > 0.02 && nightWeight > 0.05;
     if (moonGroup.visible) {
       const mx = THREE.MathUtils.lerp(-2.55, 2.55, moonProgress);
-      const my = 3.38 + Math.sin(moonProgress * Math.PI) * 1.02;
+      const my = baseArcY + 0.03 + Math.sin(moonProgress * Math.PI) * (arcLift * 0.96);
       moonGroup.position.set(mx, my, -1.72);
       moonGroup.rotation.y = elapsed * 0.06;
       moonGroup.scale.setScalar(bounce);
@@ -248,15 +259,16 @@ export function createCelestial(assets) {
     }
 
     // Twinkling upper-glass stars at night
-    const starVis = THREE.MathUtils.clamp((nightWeight - 0.25) / 0.55, 0, 1) * (1 - weatherDim * 0.85);
+    const starVis = THREE.MathUtils.clamp((nightWeight - 0.22) / 0.52, 0, 1) * (1 - weatherDim * 0.85);
     stars.visible = starVis > 0.03;
     if (stars.visible) {
-      starMat.opacity = starVis * (0.72 + Math.sin(elapsed * 2.2) * 0.16);
+      const boost = biomeMode === 'desert' ? 1.18 : 1.0;
+      starMat.opacity = Math.min(1, starVis * (0.76 + Math.sin(elapsed * 2.2) * 0.16) * boost);
     }
 
     // Nighttime shooting star streak
     if (starVis > 0.35) {
-      meteorState.cooldown -= dt;
+      meteorState.cooldown -= dt * (biomeMode === 'desert' ? 2.0 : 1.0);
       if (!meteorState.active && meteorState.cooldown <= 0) {
         triggerShootingStar();
       }
@@ -298,6 +310,7 @@ export function createCelestial(assets) {
     group,
     sunGroup,
     moonGroup,
+    setBiome,
     pulse,
     triggerShootingStar,
     update,

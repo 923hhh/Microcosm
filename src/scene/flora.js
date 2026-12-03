@@ -940,8 +940,14 @@ export function createFlora(assets) {
     winter: [new THREE.Color('#b63834'), new THREE.Color('#c84e42'), new THREE.Color('#a4302c')],
   };
 
+  let currentWinterWeight = 0;
+
   function shakeTreeAt(worldPoint, waterSystem = null) {
     if (!worldPoint) return 0;
+    if (currentWinterWeight > 0.55) {
+      spawnBloomMotes(worldPoint.x, worldPoint.y, worldPoint.z, '#e8f4ff');
+      return 0;
+    }
     let dropped = 0;
     // Find up to 4 nearest fruits to the clicked canopy point and drop them with bounce physics
     const nearby = orchardFruits
@@ -1006,13 +1012,15 @@ export function createFlora(assets) {
     grassUniforms.uBrushStrength.value *= Math.exp(-dt * 3.2);
     if (sunDir) grassUniforms.uSunDir.value.copy(sunDir);
 
+    currentWinterWeight = weights.winter;
     leafUniforms.uTime.value = elapsed;
     leafUniforms.uWind.value = windStrength;
     leafUniforms.uWinterShrink.value = Math.max(0.15, 1 - weights.winter * 0.85);
     fruitUniforms.uTime.value = elapsed;
     fruitUniforms.uWind.value = windStrength;
-    fruitUniforms.uFruitScale.value =
-      weights.spring * 0.84 + weights.summer * 0.98 + weights.autumn * 1.18 + weights.winter * 0.56;
+    const fruitScale = weights.spring * 0.78 + weights.summer * 0.98 + weights.autumn * 1.18;
+    fruitUniforms.uFruitScale.value = fruitScale;
+    fruitInstanced.visible = fruitScale > 0.06;
     pineUniforms.uTime.value = elapsed;
     pineUniforms.uWind.value = windStrength;
 

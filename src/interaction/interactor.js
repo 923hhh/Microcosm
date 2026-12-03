@@ -215,6 +215,9 @@ export function createInteractor({
       if (dropped > 0) {
         soundscape.playBloom();
         onFeedback(`轻晃果树，${dropped} 颗熟果叮咚落入草丛`);
+      } else if (atmo.snowAmount > 0.5) {
+        soundscape.playSwirl();
+        onFeedback('轻拂冬枝，枝头积雪簌簌飘落');
       } else {
         soundscape.playSwirl();
         onFeedback('轻拂花树，阵阵落樱随风飘散');

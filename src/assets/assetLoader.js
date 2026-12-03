@@ -389,6 +389,18 @@ export async function loadTerrariumAssets(renderer, onProgress) {
   const cutaway = createDioramaCutawayTexture();
   const rockGeometry = createSculptedRockGeometry();
 
+  const sharedResources = new Set([rockGeometry]);
+  for (const mdl of Object.values(models)) {
+    if (!mdl) continue;
+    mdl.traverse((child) => {
+      if (child.geometry) sharedResources.add(child.geometry);
+      if (child.material) {
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        for (const m of mats) if (m) sharedResources.add(m);
+      }
+    });
+  }
+
   return {
     envMap,
     pbr: {
@@ -409,5 +421,6 @@ export async function loadTerrariumAssets(renderer, onProgress) {
     softGlow: createSoftParticleTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)'),
     cloneNormalizedModel,
     hasModel: (k) => Boolean(models[k]),
+    isSharedResource: (res) => sharedResources.has(res),
   };
 }

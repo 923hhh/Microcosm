@@ -122,19 +122,19 @@ export function createSoundscape() {
     setTimeout(() => playTone(880, 1280, 0.11, 'sine', 0.045), 150);
   }
 
-  function update(dt, { nightWeight, weights, isRaining, isStorm, freezeAmount, cabinLightsOn, cameraPos = null, glassVisible = true }) {
+  function update(dt, { nightWeight, weights, isRaining, isStorm, freezeAmount, cabinLightsOn, cameraPos = null, glassVisible = true, biome = 'valley' }) {
     if (!enabled || !ctx) return;
     const now = ctx.currentTime;
 
     let waterfallProx = 1.0;
     let cabinProx = 1.0;
-    let glassCutoff = 16000;
+    let glassCutoff = biome === 'ocean' ? 2800 : 16000;
 
     if (cameraPos) {
       const distCenter = Math.hypot(cameraPos.x, cameraPos.y - 1.6, cameraPos.z);
       if (glassVisible) {
         const t = Math.max(0, Math.min(1, (distCenter - 4.5) / 9.0));
-        glassCutoff = 14500 - t * 12400;
+        glassCutoff = biome === 'ocean' ? 2600 - t * 1400 : 14500 - t * 12400;
       }
 
       const dWf = Math.hypot(cameraPos.x + 0.1, cameraPos.y - 1.6, cameraPos.z + 0.35);
@@ -146,6 +146,37 @@ export function createSoundscape() {
 
     if (masterGlassFilter) {
       masterGlassFilter.frequency.setTargetAtTime(glassCutoff, now, 0.25);
+    }
+
+    if (biome === 'ocean') {
+      // Deep aquatic reef rumble + gentle surface wash + sporadic underwater bubble blops
+      waterGain.gain.setTargetAtTime(0.18 + (isStorm ? 0.14 : 0), now, 0.3);
+      rainGain.gain.setTargetAtTime(isRaining ? 0.12 : 0.02, now, 0.3);
+      windGain.gain.setTargetAtTime(isStorm ? 0.24 : 0.14, now, 0.3);
+      hearthGain.gain.setTargetAtTime(0.0, now, 0.25);
+      cricketTimer -= dt;
+      if (cricketTimer <= 0) {
+        const baseF = 240 + Math.random() * 260;
+        playTone(baseF, baseF * 1.9, 0.08, 'sine', 0.028);
+        cricketTimer = 1.2 + Math.random() * 2.4;
+      }
+      return;
+    }
+
+    if (biome === 'desert') {
+      // Airy dry dune breeze + warm oasis campfire crackle + clear desert night crickets
+      waterGain.gain.setTargetAtTime(0.03, now, 0.3);
+      rainGain.gain.setTargetAtTime(isStorm ? 0.22 : isRaining ? 0.10 : 0.0, now, 0.3);
+      windGain.gain.setTargetAtTime(isStorm ? 0.38 : isRaining ? 0.22 : 0.12, now, 0.3);
+      hearthGain.gain.setTargetAtTime(cabinLightsOn ? 0.09 : 0.0, now, 0.25);
+      if (nightWeight > 0.4 && !isStorm) {
+        cricketTimer -= dt;
+        if (cricketTimer <= 0) {
+          playTone(3200, 3480, 0.055, 'sine', 0.02);
+          cricketTimer = 1.4 + Math.random() * 2.4;
+        }
+      }
+      return;
     }
 
     // Waterfall & stream volume attenuated by distance + freeze

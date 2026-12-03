@@ -33,6 +33,7 @@ function lerpSeasonColor(progress) {
 export function createControlsHUD({
   root,
   initialState,
+  onBiomeChange,
   onTimeChange,
   onTimePlayToggle,
   onSeasonChange,
@@ -48,8 +49,15 @@ export function createControlsHUD({
   onQualityToggle,
   onSoundToggle,
 }) {
+  const initBiome = initialState.biome || 'valley';
   root.innerHTML = `
     <div class="bare-title">微界</div>
+
+    <div class="biome-switcher" id="biome-switcher" role="tablist" aria-label="生态箱切换">
+      <button class="biome-btn ${initBiome === 'valley' ? 'active' : ''}" data-biome="valley">山谷</button>
+      <button class="biome-btn ${initBiome === 'ocean' ? 'active' : ''}" data-biome="ocean">海洋</button>
+      <button class="biome-btn ${initBiome === 'desert' ? 'active' : ''}" data-biome="desert">沙漠</button>
+    </div>
 
     <div class="top-capsule">
       <button class="cap-icon-btn" id="btn-sound" title="自然声景开关">${ICON_SOUND_OFF}</button>
@@ -69,10 +77,10 @@ export function createControlsHUD({
     <div class="toast-pill" id="toast-pill"></div>
 
     <div class="float-popover weather-popover" id="weather-popover">
-      <button class="pop-item active" data-weather="clear">晴朗</button>
+      <button class="pop-item active" data-weather="clear" id="btn-clear">晴朗</button>
       <button class="pop-item" data-weather="rain" id="btn-rain">细雨</button>
       <button class="pop-item" data-weather="storm" id="btn-storm">雷雨</button>
-      <button class="pop-item" data-weather="mist">薄雾</button>
+      <button class="pop-item" data-weather="mist" id="btn-mist">薄雾</button>
     </div>
 
     <div class="float-popover tools-popover" id="tools-popover">
@@ -86,7 +94,7 @@ export function createControlsHUD({
           initialState.qualityMode === 'high' ? '画质 · 高清' : initialState.qualityMode === 'low' ? '画质 · 节能' : '画质 · 流畅'
         }</button>
       </div>
-      <div class="pop-hint">
+      <div class="pop-hint" id="tools-hint">
         外环轮回四季 · 内环调节昼夜 · 点击果树摇落果实 · 双击湖面撒鱼食
       </div>
     </div>
@@ -147,8 +155,12 @@ export function createControlsHUD({
   const timeLabel = root.querySelector('#time-label');
   const playBtn = root.querySelector('#btn-play');
   const playIcon = root.querySelector('#play-icon');
+  const biomeBtns = Array.from(root.querySelectorAll('.biome-btn'));
+  const clearBtn = root.querySelector('#btn-clear');
   const rainBtn = root.querySelector('#btn-rain');
   const stormBtn = root.querySelector('#btn-storm');
+  const mistBtn = root.querySelector('#btn-mist');
+  const toolsHintEl = root.querySelector('#tools-hint');
   const soundBtn = root.querySelector('#btn-sound');
   const camMenuBtn = root.querySelector('#btn-cam-menu');
   const camPopover = root.querySelector('#cam-popover');
@@ -199,14 +211,47 @@ export function createControlsHUD({
     btn.classList.toggle('active', open);
   }
 
-  function syncWeatherSeasonLabels(seasonProgress) {
+  let activeWeatherLabels = {
+    clear: '晴朗',
+    rain: '细雨',
+    storm: '雷雨',
+    mist: '薄雾',
+    winterRain: '飘雪',
+    winterStorm: '暴雪',
+  };
+
+  function syncWeatherSeasonLabels(seasonProgress, force = false) {
     const p = ((seasonProgress % 4) + 4) % 4;
     const isWinter = p > 2.45 && p < 3.55;
-    if (isWinter !== lastWinterWeatherState) {
+    if (force || isWinter !== lastWinterWeatherState) {
       lastWinterWeatherState = isWinter;
-      rainBtn.textContent = isWinter ? '飘雪' : '细雨';
-      stormBtn.textContent = isWinter ? '暴雪' : '雷雨';
+      clearBtn.textContent = activeWeatherLabels.clear;
+      rainBtn.textContent = isWinter && activeWeatherLabels.winterRain ? activeWeatherLabels.winterRain : activeWeatherLabels.rain;
+      stormBtn.textContent = isWinter && activeWeatherLabels.winterStorm ? activeWeatherLabels.winterStorm : activeWeatherLabels.storm;
+      mistBtn.textContent = activeWeatherLabels.mist;
     }
+  }
+
+  function setWorldMeta({ biomeId, cameraPresets, weatherLabels, toolsHint, swirlLabel, brushLabel }) {
+    if (biomeId) {
+      biomeBtns.forEach((b) => b.classList.toggle('active', b.dataset.biome === biomeId));
+    }
+    if (cameraPresets && cameraPresets.length) {
+      camPopover.innerHTML = cameraPresets
+        .map((p, i) => `<button class="pop-item ${i === 0 ? 'active' : ''}" data-cam="${p.key}">${p.label}</button>`)
+        .join('');
+    }
+    if (weatherLabels) {
+      activeWeatherLabels = { ...activeWeatherLabels, ...weatherLabels };
+      syncWeatherSeasonLabels(currentSeasonProgress, true);
+      weatherPopover.querySelectorAll('.pop-item').forEach((b) => {
+        b.classList.toggle('active', b.dataset.weather === 'clear');
+      });
+    }
+    if (toolsHint && toolsHintEl) toolsHintEl.textContent = toolsHint;
+    if (swirlLabel) swirlBtn.textContent = swirlLabel;
+    if (brushLabel) windBrushBtn.textContent = brushLabel;
+    windBrushBtn.classList.remove('active');
   }
 
   function updateTimeDisplay(hour, isPlaying, seasonProgress = currentSeasonProgress) {
@@ -252,7 +297,7 @@ export function createControlsHUD({
 
   cycleDial.addEventListener('pointerdown', (e) => {
     e.stopPropagation();
-    if (e.target.closest('.cycle-center-btn')) return;
+    if (e.target.closest('.cycle-center-btn') || e.target.closest('.cycle-season-lbl')) return;
 
     const { rad, cwAngle } = getDialCoords(e);
     if (rad < 20) return;
@@ -262,7 +307,7 @@ export function createControlsHUD({
     dragTarget = rad > 38 ? 'season' : 'time';
     cycleDial.setPointerCapture(e.pointerId);
 
-    if (dragTarget === 'season' && !e.target.closest('.cycle-season-lbl')) {
+    if (dragTarget === 'season') {
       const p = (cwAngle / (Math.PI * 2)) * 4;
       if (onSeasonProgressChange) onSeasonProgressChange(p, true);
       updateTimeDisplay(currentHour, playBtn.classList.contains('playing'), p);
@@ -304,6 +349,7 @@ export function createControlsHUD({
       cycleDial.releasePointerCapture(e.pointerId);
     }
     dragTarget = null;
+    dragMoved = false;
   }
 
   cycleDial.addEventListener('pointerup', endDialDrag);
@@ -312,7 +358,6 @@ export function createControlsHUD({
   seasonBtns.forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (dragMoved) return;
       const season = btn.dataset.season;
       const idx = SEASONS.indexOf(season);
       onSeasonChange(season);
@@ -336,13 +381,23 @@ export function createControlsHUD({
     });
   });
 
-  camPopover.querySelectorAll('.pop-item').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      camPopover.querySelectorAll('.pop-item').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      onCameraPreset(btn.dataset.cam);
+  biomeBtns.forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const targetBiome = btn.dataset.biome;
+      if (btn.classList.contains('active')) return;
       closeAllPopovers();
+      if (onBiomeChange) onBiomeChange(targetBiome);
     });
+  });
+
+  camPopover.addEventListener('click', (e) => {
+    const btn = e.target.closest('.pop-item');
+    if (!btn) return;
+    camPopover.querySelectorAll('.pop-item').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    onCameraPreset(btn.dataset.cam);
+    closeAllPopovers();
   });
 
   camMenuBtn.addEventListener('click', (e) => {
@@ -440,6 +495,7 @@ export function createControlsHUD({
   return {
     updateTimeDisplay,
     syncQualityDisplay,
+    setWorldMeta,
     showToast,
   };
 }

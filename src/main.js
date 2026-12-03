@@ -10,19 +10,10 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 import './styles/main.css';
 import { loadTerrariumAssets } from './assets/assetLoader.js';
-import { createTerrain } from './scene/terrain.js';
 import { createStudioRoom } from './scene/studioRoom.js';
 import { createTerrariumTank } from './scene/terrariumTank.js';
-import { createWaterSystem } from './scene/water.js';
-import { createClouds } from './scene/clouds.js';
 import { createCelestial } from './scene/celestial.js';
-import { createSunbeams } from './scene/sunbeams.js';
-import { createCabinAndBridge } from './scene/cabin.js';
-import { createFlora } from './scene/flora.js';
-import { createFauna } from './scene/fauna.js';
 import { createAtmosphere } from './scene/atmosphere.js';
-import { createWeatherSystem } from './scene/weather.js';
-import { createInteractor } from './interaction/interactor.js';
 import { createSoundscape } from './audio/soundscape.js';
 import { createControlsHUD } from './ui/controls.js';
 
@@ -75,24 +66,30 @@ const TiltShiftVignetteShader = {
   `,
 };
 
-const CAMERA_PRESETS = {
-  overview: {
-    pos: new THREE.Vector3(-4.15, 4.95, 8.85),
-    target: new THREE.Vector3(0.10, 1.65, 0.15),
-  },
-  waterfall: {
-    pos: new THREE.Vector3(-1.15, 3.05, 4.15),
-    target: new THREE.Vector3(0.05, 1.45, 0.20),
-  },
-  cabin: {
-    pos: new THREE.Vector3(-1.05, 2.65, 3.95),
-    target: new THREE.Vector3(-0.98, 1.32, 1.08),
-  },
-  swamp: {
-    pos: new THREE.Vector3(3.45, 2.75, 2.85),
-    target: new THREE.Vector3(2.45, 1.08, 0.35),
-  },
+const VALID_BIOMES = ['valley', 'ocean', 'desert'];
+const BIOME_TITLES = {
+  valley: '微界 · 山谷生态箱',
+  ocean: '微界 · 珊瑚礁海缸',
+  desert: '微界 · 红岩绿洲',
 };
+
+function parseBiomeFromHash() {
+  const raw = (window.location.hash || '').replace(/^#\/?/, '').toLowerCase().trim();
+  return VALID_BIOMES.includes(raw) ? raw : 'valley';
+}
+
+async function loadWorldFactory(biomeId) {
+  if (biomeId === 'ocean') {
+    const mod = await import('./worlds/oceanWorld.js');
+    return mod.createOceanWorld;
+  }
+  if (biomeId === 'desert') {
+    const mod = await import('./worlds/desertWorld.js');
+    return mod.createDesertWorld;
+  }
+  const mod = await import('./worlds/valleyWorld.js');
+  return mod.createValleyWorld;
+}
 
 async function init() {
   const canvas = document.getElementById('terrarium-canvas');
@@ -131,10 +128,10 @@ async function init() {
   scene.environmentIntensity = 0.45;
 
   const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 80);
-  camera.position.copy(CAMERA_PRESETS.overview.pos);
+  camera.position.set(-4.15, 4.95, 8.85);
 
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.copy(CAMERA_PRESETS.overview.target);
+  controls.target.set(0.10, 1.65, 0.15);
   controls.enableDamping = true;
   controls.dampingFactor = 0.06;
   controls.minDistance = 2.6;
@@ -143,7 +140,7 @@ async function init() {
   controls.minPolarAngle = 0.14;
   controls.update();
 
-  // Post-processing: RenderPass -> GTAOPass -> UnrealBloomPass -> OutputPass
+  // Post-processing: RenderPass -> GTAOPass -> UnrealBloomPass -> TiltShift -> OutputPass
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
 
@@ -157,7 +154,6 @@ async function init() {
     scale: 0.85,
     samples: 12,
   });
-  // Exclude sprites (smoke, mist, pollen), skipGTAO water surfaces, and depthWrite-off transparent meshes from AO G-buffer
   gtaoPass.overrideVisibility = function () {
     const cache = this._visibilityCache;
     this.scene.traverse((object) => {
@@ -190,37 +186,24 @@ async function init() {
 
   composer.addPass(new OutputPass());
 
-  // Build world subsystems
+  // Shared core subsystems (Studio Desk, Brass Wardian Tank, Celestial, Atmosphere, Soundscape)
   const studioRoom = createStudioRoom(assets);
   const terrariumTank = createTerrariumTank(assets);
-  const terrainSystem = createTerrain(assets);
-  const waterSystem = createWaterSystem(assets);
-  waterSystem.resize(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
-  const cloudsSystem = createClouds(assets);
   const celestialSystem = createCelestial(assets);
-  const sunbeamsSystem = createSunbeams();
-  const cabinSystem = createCabinAndBridge(assets);
-  const floraSystem = createFlora(assets);
-  const faunaSystem = createFauna(assets, floraSystem.lilyPadPositions);
   const atmosphere = createAtmosphere(scene);
-  const weatherSystem = createWeatherSystem(assets, waterSystem);
   const soundscape = createSoundscape();
 
   scene.add(studioRoom.group);
   scene.add(terrariumTank.group);
-  scene.add(terrainSystem.group);
-  scene.add(waterSystem.group);
-  scene.add(cloudsSystem.group);
   scene.add(celestialSystem.group);
-  scene.add(sunbeamsSystem.group);
-  scene.add(cabinSystem.group);
-  scene.add(floraSystem.group);
-  scene.add(faunaSystem.group);
-  scene.add(weatherSystem.group);
 
   const isMobile =
     /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
     (window.innerWidth <= 768 && navigator.maxTouchPoints > 0);
+
+  let activeBiome = parseBiomeFromHash();
+  let activeWorld = null;
+  let switchToken = 0;
 
   let hour = 10.5;
   let seasonProgress = 0.0;
@@ -229,47 +212,11 @@ async function init() {
   let dofEnabled = !isMobile;
   let qualityMode = isMobile ? 'low' : 'balanced';
   let userPinnedQuality = false;
-  let interactor = null;
   let hud = null;
   let latestAtmo = atmosphere.update(0.016, hour, 0, 0);
-  const waterExtraHideList = [
-    floraSystem.grassMesh,
-    floraSystem.detailDecorGroup,
-    weatherSystem.group,
-    sunbeamsSystem.group,
-  ];
 
   tiltShiftPass.uniforms.uDofStrength.value = dofEnabled ? 1.0 : 0.0;
 
-  function setQuality(mode, isManual = false) {
-    if (isManual) userPinnedQuality = true;
-    qualityMode = mode === 'high' ? 'high' : mode === 'low' ? 'low' : 'balanced';
-    const isHigh = qualityMode === 'high';
-    const isLow = qualityMode === 'low';
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    const dpr = Math.min(window.devicePixelRatio, isHigh ? 1.5 : isLow ? 1.0 : 1.25);
-    const halfW = Math.max(2, Math.floor(w * 0.5));
-    const halfH = Math.max(2, Math.floor(h * 0.5));
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(w, h);
-    composer.setSize(w, h);
-    gtaoPass.enabled = isHigh;
-    if (isHigh) {
-      gtaoPass.setSize(halfW, halfH);
-      gtaoPass.updateGtaoMaterial({ samples: 8 });
-      gtaoPass.updatePdMaterial({ samples: 8 });
-    }
-    bloomPass.enabled = !isLow;
-    if (!isLow) bloomPass.setSize(halfW, halfH);
-    waterSystem.setQuality(qualityMode);
-    waterSystem.resize(w, h, dpr);
-    cloudsSystem.setQuality(qualityMode);
-    tiltShiftPass.uniforms.uResolution.value.set(Math.max(2, Math.floor(w * dpr)), Math.max(2, Math.floor(h * dpr)));
-    if (hud && hud.syncQualityDisplay) hud.syncQualityDisplay(qualityMode);
-    return qualityMode;
-  }
-  let lastSeasonKey = '';
   let camAnim = null;
   let frameCount = 0;
   let lastShadowHour = -99;
@@ -296,36 +243,147 @@ async function init() {
     }
   });
 
+  function setQuality(mode, isManual = false) {
+    if (isManual) userPinnedQuality = true;
+    qualityMode = mode === 'high' ? 'high' : mode === 'low' ? 'low' : 'balanced';
+    const isHigh = qualityMode === 'high';
+    const isLow = qualityMode === 'low';
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const dpr = Math.min(window.devicePixelRatio, isHigh ? 1.5 : isLow ? 1.0 : 1.25);
+    const halfW = Math.max(2, Math.floor(w * 0.5));
+    const halfH = Math.max(2, Math.floor(h * 0.5));
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(w, h);
+    composer.setSize(w, h);
+    gtaoPass.enabled = isHigh;
+    if (isHigh) {
+      gtaoPass.setSize(halfW, halfH);
+      gtaoPass.updateGtaoMaterial({ samples: 8 });
+      gtaoPass.updatePdMaterial({ samples: 8 });
+    }
+    bloomPass.enabled = !isLow;
+    if (!isLow) bloomPass.setSize(halfW, halfH);
+    if (activeWorld) {
+      activeWorld.setQuality(qualityMode);
+      activeWorld.resize(w, h, dpr);
+    }
+    tiltShiftPass.uniforms.uResolution.value.set(Math.max(2, Math.floor(w * dpr)), Math.max(2, Math.floor(h * dpr)));
+    if (hud && hud.syncQualityDisplay) hud.syncQualityDisplay(qualityMode);
+    return qualityMode;
+  }
+
+  async function switchBiome(nextBiome, { immediateCam = false, silent = false } = {}) {
+    const targetBiome = VALID_BIOMES.includes(nextBiome) ? nextBiome : 'valley';
+    const myToken = ++switchToken;
+
+    const factory = await loadWorldFactory(targetBiome);
+    if (myToken !== switchToken) return;
+
+    if (activeWorld) {
+      scene.remove(activeWorld.group);
+      activeWorld.dispose();
+      activeWorld = null;
+    }
+
+    activeBiome = targetBiome;
+    terrariumTank.setBiomeStyle(activeBiome);
+    atmosphere.setBiome(activeBiome);
+    celestialSystem.setBiome(activeBiome);
+
+    activeWorld = factory({
+      assets,
+      domElement: renderer.domElement,
+      camera,
+      controls,
+      celestialSystem,
+      soundscape,
+      getAtmosphereState: () => latestAtmo,
+      onFeedback: (msg) => {
+        if (hud) hud.showToast(msg);
+      },
+    });
+
+    scene.add(activeWorld.group);
+    activeWorld.setQuality(qualityMode);
+    activeWorld.resize(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
+
+    if (hud) {
+      hud.setWorldMeta(activeWorld.meta);
+    }
+
+    const overview = activeWorld.cameraPresets.overview;
+    if (overview) {
+      if (immediateCam) {
+        camAnim = null;
+        camera.position.copy(overview.pos);
+        controls.target.copy(overview.target);
+        controls.update();
+      } else {
+        camAnim = {
+          pos: overview.pos.clone(),
+          target: overview.target.clone(),
+        };
+      }
+    }
+
+    // Update URL hash cleanly for direct sharing without adding noisy history entries
+    if (window.location.hash !== `#${activeBiome}` && (activeBiome !== 'valley' || window.location.hash)) {
+      window.history.replaceState(null, '', `#${activeBiome}`);
+    }
+
+    renderer.shadowMap.needsUpdate = true;
+    fpsWindowFrames = 0;
+    fpsWindowStart = performance.now();
+
+    if (!silent && hud) {
+      hud.showToast(`已切换至「${BIOME_TITLES[activeBiome]}」`);
+    }
+  }
+
   hud = createControlsHUD({
     root: hudRoot,
-    initialState: { hour, seasonProgress, isPlaying: isPlayingTime, qualityMode, dofEnabled },
+    initialState: { biome: activeBiome, hour, seasonProgress, isPlaying: isPlayingTime, qualityMode, dofEnabled },
+    onBiomeChange(nextBiome) {
+      switchBiome(nextBiome);
+    },
     onTimeChange(nextHour) {
       hour = nextHour;
-      cabinSystem.clearManualLightOverride();
+      if (activeWorld) activeWorld.clearManualLightOverride();
       hud.updateTimeDisplay(hour, isPlayingTime, seasonProgress);
     },
     onTimePlayToggle() {
       isPlayingTime = !isPlayingTime;
-      if (isPlayingTime) cabinSystem.clearManualLightOverride();
+      if (isPlayingTime && activeWorld) activeWorld.clearManualLightOverride();
       hud.updateTimeDisplay(hour, isPlayingTime, seasonProgress);
       return isPlayingTime;
     },
     onSeasonChange(season) {
       atmosphere.setSeason(season);
-      const names = { spring: '春 · 落樱生息', summer: '夏 · 浓翠萤火', autumn: '秋 · 红枫流波', winter: '冬 · 瑞雪冰瀑' };
-      hud.showToast(`季节已切换：${names[season]}`);
+      const names = (activeWorld && activeWorld.meta.seasonNames) || {
+        spring: '春',
+        summer: '夏',
+        autumn: '秋',
+        winter: '冬',
+      };
+      hud.showToast(`季节已切换：${names[season] || season}`);
     },
     onSeasonProgressChange(nextProgress, immediate = false) {
       seasonProgress = ((nextProgress % 4) + 4) % 4;
       atmosphere.setSeasonProgress(seasonProgress, immediate);
     },
     onWeatherChange(weather) {
-      weatherSystem.setWeather(weather);
-      const names = { clear: '晴朗通透', rain: '细雨/飘雪', storm: '雷雨/暴雪', mist: '空谷薄雾' };
-      hud.showToast(`天气已切换：${names[weather]}`);
+      if (activeWorld) activeWorld.setWeather(weather);
+      const names = (activeWorld && activeWorld.meta.weatherNames) || {
+        clear: '晴朗',
+        rain: '细雨',
+        storm: '雷雨',
+        mist: '薄雾',
+      };
+      hud.showToast(`天气已切换：${names[weather] || weather}`);
     },
     onCameraPreset(key) {
-      const preset = CAMERA_PRESETS[key];
+      const preset = activeWorld && activeWorld.cameraPresets[key];
       if (!preset) return;
       camAnim = {
         pos: preset.pos.clone(),
@@ -333,13 +391,13 @@ async function init() {
       };
     },
     onWindSwirl() {
-      weatherSystem.triggerWindSwirl();
+      if (activeWorld) activeWorld.triggerWindSwirl();
       soundscape.playSwirl();
     },
     onWindBrushToggle() {
-      if (!interactor) return false;
-      const next = !interactor.isWindBrushMode();
-      interactor.setWindBrushMode(next);
+      if (!activeWorld) return false;
+      const next = !activeWorld.isWindBrushMode();
+      activeWorld.setWindBrushMode(next);
       return next;
     },
     onAutoDriftToggle() {
@@ -369,7 +427,20 @@ async function init() {
     },
   });
 
+  // Load initial biome lazily
+  await switchBiome(activeBiome, { immediateCam: true, silent: true });
+  setQuality(qualityMode);
+
+  window.addEventListener('hashchange', () => {
+    const next = parseBiomeFromHash();
+    if (next !== activeBiome) {
+      switchBiome(next);
+    }
+  });
+
   window.__TERRARIUM__ = {
+    getBiome: () => activeBiome,
+    setBiome: (b) => switchBiome(b, { immediateCam: true, silent: false }),
     setSeason: (s) => atmosphere.setSeason(s),
     setSeasonProgress: (p) => {
       seasonProgress = ((p % 4) + 4) % 4;
@@ -380,31 +451,26 @@ async function init() {
       hour = h;
       hud.updateTimeDisplay(hour, isPlayingTime, seasonProgress);
     },
-    setWeather: (w) => weatherSystem.setWeather(w),
+    setWeather: (w) => activeWorld && activeWorld.setWeather(w),
     setPreset: (k) => {
-      const preset = CAMERA_PRESETS[k];
+      const preset = activeWorld && activeWorld.cameraPresets[k];
       if (preset) {
+        camAnim = null;
         camera.position.copy(preset.pos);
         controls.target.copy(preset.target);
         controls.update();
       }
     },
-    feedFish: (x = 0.95, z = 1.85) => faunaSystem.feedFishAt(x, z, 5),
+    feedFish: (x = 0.95, z = 1.85) => activeWorld && activeWorld.feedFish(x, z),
     setQuality,
     getRenderStats: () => {
       const prevAuto = renderer.info.autoReset;
       renderer.info.autoReset = false;
       renderer.info.reset();
-      waterSystem.renderWaterPasses(
-        renderer,
-        scene,
-        camera,
-        terrariumTank.glassGroup,
-        cloudsSystem.group,
-        waterExtraHideList
-      );
+      if (activeWorld) activeWorld.renderPrePass(renderer, scene, camera, terrariumTank.glassGroup);
       composer.render();
       const stats = {
+        biome: activeBiome,
         qualityMode,
         calls: renderer.info.render.calls,
         triangles: renderer.info.render.triangles,
@@ -417,25 +483,6 @@ async function init() {
     },
   };
 
-  setQuality(qualityMode);
-
-  interactor = createInteractor({
-    domElement: renderer.domElement,
-    camera,
-    controls,
-    waterSystem,
-    cloudsSystem,
-    celestialSystem,
-    weatherSystem,
-    cabinSystem,
-    floraSystem,
-    faunaSystem,
-    terrainSystem,
-    soundscape,
-    getAtmosphereState: () => latestAtmo,
-    onFeedback: (msg) => hud.showToast(msg),
-  });
-
   window.addEventListener('resize', () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -447,8 +494,8 @@ async function init() {
     composer.setSize(w, h);
     if (qualityMode === 'high') gtaoPass.setSize(halfW, halfH);
     if (qualityMode !== 'low') bloomPass.setSize(halfW, halfH);
-    waterSystem.resize(w, h, renderer.getPixelRatio());
     const dpr = renderer.getPixelRatio();
+    if (activeWorld) activeWorld.resize(w, h, dpr);
     tiltShiftPass.uniforms.uResolution.value.set(Math.max(2, Math.floor(w * dpr)), Math.max(2, Math.floor(h * dpr)));
     fpsWindowFrames = 0;
     fpsWindowStart = performance.now();
@@ -555,11 +602,9 @@ async function init() {
       atmosphere.setSeasonProgress(seasonProgress, true);
     }
 
-    const weatherState = weatherSystem.update(dt, {
-      weights: latestAtmo.weights,
-      snowAmount: latestAtmo.snowAmount,
-      nightWeight: latestAtmo.nightWeight,
-    });
+    const weatherState = activeWorld
+      ? activeWorld.updateWeather(dt, latestAtmo)
+      : { currentWeather: 'clear', isRaining: false, isSnowing: false, isStorm: false, weatherDim: 0, lightningFlash: 0, windStrength: 1 };
 
     latestAtmo = atmosphere.update(dt, hour, weatherState.weatherDim, weatherState.lightningFlash);
     if (isPlayingTime || Math.abs(seasonProgress - latestAtmo.seasonProgress) > 0.0005) {
@@ -569,18 +614,9 @@ async function init() {
       seasonProgress = latestAtmo.seasonProgress;
     }
 
-    const seasonSignature = `${latestAtmo.weights.spring.toFixed(2)}_${latestAtmo.weights.summer.toFixed(2)}_${latestAtmo.weights.autumn.toFixed(2)}_${latestAtmo.weights.winter.toFixed(2)}_${latestAtmo.snowAmount.toFixed(2)}`;
-    const seasonChanged = seasonSignature !== lastSeasonKey;
-    if (seasonChanged) {
-      terrainSystem.updateSeason(latestAtmo.weights, latestAtmo.snowAmount);
-      lastSeasonKey = seasonSignature;
-    }
-
-    terrainSystem.update(dt, {
-      dayFactor: latestAtmo.dayFactor,
-      freezeAmount: latestAtmo.freezeAmount,
-      sunColor: latestAtmo.sunColor,
-    });
+    const worldResult = activeWorld
+      ? activeWorld.update(dt, latestAtmo, weatherState)
+      : { seasonChanged: false, cabinLightsOn: false };
 
     scene.environmentIntensity = 0.14 + latestAtmo.dayFactor * 0.46;
 
@@ -589,7 +625,7 @@ async function init() {
       sunElevation: latestAtmo.sunElevation,
       duskGlow: latestAtmo.duskGlow,
       stormDim: weatherState.weatherDim,
-      cabinLightsOn: cabinSystem.isLightsOn(),
+      cabinLightsOn: worldResult.cabinLightsOn,
     });
 
     terrariumTank.updateRim(latestAtmo.nightWeight);
@@ -601,60 +637,11 @@ async function init() {
       sunDir: latestAtmo.sunDir,
     });
 
-    waterSystem.update(dt, {
-      freezeAmount: latestAtmo.freezeAmount,
-      dayFactor: latestAtmo.dayFactor,
-      skyColor: latestAtmo.skyColor,
-      sunDir: latestAtmo.sunDir,
-      sunColor: latestAtmo.sunColor,
-      moonDir: latestAtmo.moonDir,
-    });
-
-    cloudsSystem.update(dt, {
-      hour: latestAtmo.hour,
-      dayFactor: latestAtmo.dayFactor,
-      isRaining: weatherState.isRaining,
-      isStorm: weatherState.isStorm,
-      lightningFlash: weatherState.lightningFlash,
-      sunDir: latestAtmo.sunDir,
-      sunColor: latestAtmo.sunColor,
-    });
-
     celestialSystem.update(dt, {
       hour: latestAtmo.hour,
       dayFactor: latestAtmo.dayFactor,
       nightWeight: latestAtmo.nightWeight,
       weatherDim: weatherState.weatherDim,
-    });
-
-    sunbeamsSystem.update(dt, {
-      hour: latestAtmo.hour,
-      dayFactor: latestAtmo.dayFactor,
-      weatherDim: weatherState.weatherDim,
-      sunDir: latestAtmo.sunDir,
-    });
-
-    cabinSystem.update(dt, {
-      nightWeight: latestAtmo.nightWeight,
-      snowAmount: latestAtmo.snowAmount,
-      freezeAmount: latestAtmo.freezeAmount,
-      windStrength: weatherState.windStrength,
-      waterSystem,
-    });
-
-    floraSystem.update(dt, {
-      weights: latestAtmo.weights,
-      snowAmount: latestAtmo.snowAmount,
-      nightWeight: latestAtmo.nightWeight,
-      windStrength: weatherState.windStrength,
-      sunDir: latestAtmo.sunDir,
-    });
-
-    faunaSystem.update(dt, {
-      weights: latestAtmo.weights,
-      nightWeight: latestAtmo.nightWeight,
-      freezeAmount: latestAtmo.freezeAmount,
-      waterSystem,
     });
 
     soundscape.update(dt, {
@@ -663,9 +650,10 @@ async function init() {
       isRaining: weatherState.isRaining,
       isStorm: weatherState.isStorm,
       freezeAmount: latestAtmo.freezeAmount,
-      cabinLightsOn: cabinSystem.isLightsOn(),
+      cabinLightsOn: worldResult.cabinLightsOn,
       cameraPos: camera.position,
       glassVisible: terrariumTank.isGlassVisible(),
+      biome: activeBiome,
     });
 
     if (camAnim) {
@@ -681,21 +669,17 @@ async function init() {
     if (
       frameCount === 0 ||
       Math.abs(hour - lastShadowHour) > 0.02 ||
-      seasonChanged ||
-      (frameCount % 4 === 0)
+      worldResult.seasonChanged ||
+      frameCount % 4 === 0
     ) {
       renderer.shadowMap.needsUpdate = true;
       lastShadowHour = hour;
     }
     frameCount++;
-    waterSystem.renderWaterPasses(
-      renderer,
-      scene,
-      camera,
-      terrariumTank.glassGroup,
-      cloudsSystem.group,
-      waterExtraHideList
-    );
+
+    if (activeWorld) {
+      activeWorld.renderPrePass(renderer, scene, camera, terrariumTank.glassGroup);
+    }
     composer.render();
   }
 

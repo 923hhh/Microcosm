@@ -1403,5 +1403,9 @@ export function createWaterSystem(assets) {
     renderWaterPasses,
     resize,
     setQuality,
+    dispose: () => {
+      refractionRT.dispose();
+      reflectionRT.dispose();
+    },
   };
 }
